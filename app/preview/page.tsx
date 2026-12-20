@@ -221,7 +221,8 @@ function PreviewApp({
         <div
           key={page.key}
           data-testid="preview-content"
-          className="overflow-auto p-6"
+          className={page.scrolling === false ? "overflow-hidden p-6" : "overflow-auto p-6"}
+          style={{ scrollBehavior: page.smoothScrolling ? "smooth" : "auto" }}
         >
           <RuntimeContext.Provider value={runtimeValue}>
             {page.components.length === 0 ? (
@@ -232,8 +233,11 @@ function PreviewApp({
               <div
                 className="relative mx-auto overflow-hidden bg-white shadow-sm"
                 style={{
-                  width: pageCanvas(page).width,
-                  height: pageCanvas(page).height
+                  width: page.waterFlow ? "100%" : pageCanvas(page).width,
+                  maxWidth: page.waterFlow ? pageCanvas(page).width : undefined,
+                  height: page.scrolling ? (page.autoGrow ? "auto" : page.sheetHeight ?? pageCanvas(page).height) : pageCanvas(page).height,
+                  minHeight: page.scrolling ? pageCanvas(page).height : undefined,
+                  overflow: page.scrolling ? "visible" : "hidden"
                 }}
               >
                 <Renderer

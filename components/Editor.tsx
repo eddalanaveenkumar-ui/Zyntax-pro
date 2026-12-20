@@ -2620,6 +2620,13 @@ export default function Editor({
                     ))}
                   </select>
 
+                  <label className="flex items-center gap-1" title="Allow responsive layouts on this page">
+                    <input type="checkbox" checked={Boolean(page.waterFlow)} onChange={(event) => updatePage({ ...page, waterFlow: event.target.checked })} /> Water Flow
+                  </label>
+                  <label className="flex items-center gap-1" title="Allow this page to scroll vertically">
+                    <input type="checkbox" checked={Boolean(page.scrolling)} onChange={(event) => updatePage({ ...page, scrolling: event.target.checked })} /> Scroll
+                  </label>
+                  {page.scrolling && <label className="flex items-center gap-1">Height <input aria-label="Sheet height" type="number" min={240} max={20000} step={100} className="w-20 rounded border px-1" value={page.sheetHeight ?? canvas.height} onChange={(event) => updatePage({ ...page, sheetHeight: Math.max(240, Math.min(20000, Number(event.target.value) || canvas.height)) })} /> px</label>}
                   {selectedKeys.length > 0 && (
                     <span>
                       {selectedKeys.length} selected

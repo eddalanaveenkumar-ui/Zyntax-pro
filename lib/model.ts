@@ -436,7 +436,15 @@ export const ComponentSchema = z.discriminatedUnion("type", [
   z.object({
     ...shared,
     ...layout,
-    type: z.literal("container")
+    type: z.literal("container"),
+    tag: z.enum(["div", "section", "header", "footer", "main", "article", "aside", "nav"]).optional(),
+    layoutMode: z.enum(["free", "block", "inline", "row", "column", "grid"]).optional(),
+    columns: z.number().int().min(1).max(12).optional(),
+    rows: z.number().int().min(1).max(12).optional(),
+    columnGap: z.number().min(0).max(500).optional(),
+    rowGap: z.number().min(0).max(500).optional(),
+    minimumItemWidth: z.number().min(1).max(2000).optional(),
+    responsiveGrid: z.boolean().optional()
   }).strict(),
 
   z.object({
@@ -487,6 +495,12 @@ export const ComponentSchema = z.discriminatedUnion("type", [
     ...layout,
     type: z.literal("form"),
     submitLabel: z.string().trim().min(1).max(200),
+    submitBounds: z.object({
+      x: z.number().finite().min(0).max(20000),
+      y: z.number().finite().min(0).max(20000),
+      width: z.number().finite().min(1).max(20000),
+      height: z.number().finite().min(1).max(20000)
+    }).strict().optional(),
     onSubmit: WorkflowSchema,
     name: FieldNameSchema.optional(),
     formLayout: z
@@ -1007,6 +1021,11 @@ export const PageSchema = z.object({
   route: RouteSchema,
   components: z.array(ComponentSchema).max(300),
   canvas: FrameSchema.optional(),
+  waterFlow: z.boolean().optional(),
+  scrolling: z.boolean().optional(),
+  sheetHeight: z.number().int().min(240).max(20000).optional(),
+  autoGrow: z.boolean().optional(),
+  smoothScrolling: z.boolean().optional(),
   access: PageAccessSchema.optional(),
   parameters: z
     .array(
