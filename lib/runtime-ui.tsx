@@ -32,6 +32,7 @@ import {
 import { isValidExternalUrl } from "./data";
 
 import type { ComponentDefinition } from "./model";
+import type { RenderContext } from "./registry";
 
 import {
   useRuntime,
@@ -81,16 +82,19 @@ export function FormControl({
   allComponents,
   editing,
   submitLabel,
+  editorContext,
   children
 }: {
   component: FormComponent;
   allComponents: ComponentDefinition[];
   editing: boolean;
   submitLabel: string;
+  editorContext?: RenderContext;
   children: ReactNode;
 }) {
   const runtime = useRuntime();
   const formRef = useRef<HTMLFormElement>(null);
+  const submitDrag = useRef<{ pointerId: number; startX: number; startY: number; x: number; y: number } | null>(null);
 
   const fields = useMemo(
     () => collectFormFields(allComponents, component.key),
@@ -335,19 +339,61 @@ export function FormControl({
         }
       }}
     >
-      <div style={contentStyle}>
+      <div style={{ ...contentStyle, position: "relative", minHeight: 80 }}>
         <FormContext.Provider value={contextValue}>
           {children}
         </FormContext.Provider>
+        <button
+          type={editing ? "button" : "submit"}
+          className="btn-primary"
+          disabled={!editing && submitting}
+          style={{
+            position: "absolute",
+            left: component.submitBounds?.x ?? 0,
+            top: component.submitBounds?.y ?? 0,
+            width: component.submitBounds?.width ?? 108,
+            height: component.submitBounds?.height ?? 40,
+            touchAction: editing ? "none" : undefined
+          }}
+          onPointerDown={editing ? (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const bounds = formRef.current?.getBoundingClientRect();
+            if (!bounds) return;
+            submitDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: component.submitBounds?.x ?? 0, y: component.submitBounds?.y ?? 0 };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } : undefined}
+          onPointerUp={editing ? (event) => {
+            event.stopPropagation();
+            const drag = submitDrag.current;
+            const parent = formRef.current;
+            if (!drag || !parent || drag.pointerId !== event.pointerId) return;
+            const scaleX = parent.getBoundingClientRect().width / (parent.offsetWidth || 1);
+            const scaleY = parent.getBoundingClientRect().height / (parent.offsetHeight || 1);
+            const width = component.submitBounds?.width ?? 108;
+            const height = component.submitBounds?.height ?? 40;
+            const x = Math.max(0, Math.min(parent.clientWidth - width, drag.x + (event.clientX - drag.startX) / scaleX));
+            const y = Math.max(0, Math.min(parent.clientHeight - height, drag.y + (event.clientY - drag.startY) / scaleY));
+            submitDrag.current = null;
+            editorContext?.updateComponent?.({ ...component, submitBounds: { x: Math.round(x), y: Math.round(y), width, height } });
+          } : undefined}
+          onPointerMove={editing ? (event) => {
+            const drag = submitDrag.current;
+            const parent = formRef.current;
+            if (!drag || !parent || drag.pointerId !== event.pointerId) return;
+            const scaleX = parent.getBoundingClientRect().width / (parent.offsetWidth || 1);
+            const scaleY = parent.getBoundingClientRect().height / (parent.offsetHeight || 1);
+            const width = component.submitBounds?.width ?? 108;
+            const height = component.submitBounds?.height ?? 40;
+            const x = Math.max(0, Math.min(parent.clientWidth - width, drag.x + (event.clientX - drag.startX) / scaleX));
+            const y = Math.max(0, Math.min(parent.clientHeight - height, drag.y + (event.clientY - drag.startY) / scaleY));
+            event.currentTarget.style.left = `${x}px`;
+            event.currentTarget.style.top = `${y}px`;
+          } : undefined}
+        >
+          {submitting ? "Please wait…" : submitLabel}
+        </button>
       </div>
-
-      <button
-        type="submit"
-        className="btn-primary mt-3"
-        disabled={editing || submitting}
-      >
-        {submitting ? "Please wait…" : submitLabel}
-      </button>
     </form>
   );
 }

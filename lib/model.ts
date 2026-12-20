@@ -487,6 +487,12 @@ export const ComponentSchema = z.discriminatedUnion("type", [
     ...layout,
     type: z.literal("form"),
     submitLabel: z.string().trim().min(1).max(200),
+    submitBounds: z.object({
+      x: z.number().finite().min(0).max(20000),
+      y: z.number().finite().min(0).max(20000),
+      width: z.number().finite().min(1).max(20000),
+      height: z.number().finite().min(1).max(20000)
+    }).strict().optional(),
     onSubmit: WorkflowSchema,
     name: FieldNameSchema.optional(),
     formLayout: z
