@@ -16,7 +16,7 @@ export async function middleware(request: NextRequest) {
     }
   });
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user && request.nextUrl.pathname.startsWith("/editor")) {
+  if (!user && (request.nextUrl.pathname === "/" || request.nextUrl.pathname.startsWith("/editor"))) {
     const destination = request.nextUrl.clone();
     destination.pathname = "/auth";
     destination.searchParams.set("next", request.nextUrl.pathname);
@@ -28,4 +28,4 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/editor/:path*", "/auth"] };
+export const config = { matcher: ["/", "/editor/:path*", "/auth"] };
