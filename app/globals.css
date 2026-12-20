@@ -1,0 +1,841 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    @apply focus-visible:outline-none focus-visible:ring-2
+      focus-visible:ring-indigo-400 focus-visible:ring-offset-2;
+  }
+
+  button:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-lg
+      bg-indigo-600 px-4 py-2 text-sm font-medium text-white
+      transition-colors hover:bg-indigo-700;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-lg
+      border border-slate-300 bg-white px-4 py-2 text-sm
+      font-medium text-slate-700 hover:bg-slate-50;
+  }
+
+  .btn-small {
+    @apply inline-flex items-center justify-center rounded-md
+      border border-slate-200 bg-white px-2.5 py-1.5
+      text-xs font-medium text-slate-700 hover:bg-slate-100;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center rounded-md
+      border border-red-200 bg-white px-2.5 py-1.5
+      text-xs font-medium text-red-600 hover:bg-red-50;
+  }
+
+  .field {
+    @apply block w-full min-w-0 rounded-lg border
+      border-slate-300 bg-white px-3 py-2 text-sm
+      font-normal text-slate-900 shadow-sm
+      placeholder:text-slate-400;
+  }
+
+  .property {
+    @apply flex flex-col gap-1.5 text-sm font-medium
+      text-slate-700;
+  }
+
+  .check {
+    @apply flex items-center gap-2 text-sm
+      font-medium text-slate-700;
+  }
+
+  .section-title {
+    @apply text-xs font-semibold uppercase tracking-wider
+      text-slate-500;
+  }
+
+  .error-text {
+    @apply text-sm text-red-600;
+  }
+
+  .center-state {
+    @apply flex min-h-screen items-center justify-center
+      bg-slate-50 p-8 text-center text-slate-500;
+  }
+}
+
+.react-flow__node {
+  font-size: 12px;
+}
+
+.react-flow__controls-button {
+  border-radius: 0;
+}
+
+/* ========================================
+   ZYNTAX — FREE POSITIONING
+======================================== */
+
+.zyntax-position-frame {
+  position: relative;
+  outline: 1px dashed #a5b4fc;
+  border-radius: 6px;
+  background-color: rgba(238, 242, 255, 0.35);
+  background-image: radial-gradient(
+    #c7d2fe 0.8px,
+    transparent 0.8px
+  );
+  background-size: 8px 8px;
+}
+
+.zyntax-position-content {
+  outline: 1.5px solid #4f46e5;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.zyntax-position-content:focus {
+  outline: 1.5px solid #4f46e5;
+  box-shadow: none;
+}
+
+.zyntax-position-handle {
+  position: absolute;
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #4f46e5;
+  border-radius: 2px;
+  background: #ffffff;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.zyntax-guide-vertical {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #ec4899;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.zyntax-guide-horizontal {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #ec4899;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.zyntax-position-coordinates {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 5px;
+  background: #4f46e5;
+  color: #ffffff;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  font-family: monospace;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 12%);
+}
+
+/* ========================================
+   ZYNTAX DESIGN ENGINE
+======================================== */
+
+.zyntax-styled {
+  min-width: 0;
+}
+
+/* Reset inherited component variables at each new boundary. */
+.zyntax-styled {
+  --zyntax-bg: initial;
+  --zyntax-color: initial;
+  --zyntax-gradient: initial;
+  --zyntax-hover-bg: initial;
+  --zyntax-hover-color: initial;
+}
+
+.zyntax-styled > * {
+  transition:
+    background-color var(--zyntax-transition, 200ms),
+    color var(--zyntax-transition, 200ms),
+    box-shadow var(--zyntax-transition, 200ms),
+    scale var(--zyntax-transition, 200ms),
+    border-color var(--zyntax-transition, 200ms);
+}
+
+.zyntax-styled[data-zyntax-design~="background"] > * {
+  background-color: var(--zyntax-bg) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="color"] > * {
+  color: var(--zyntax-color) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="gradient"] > * {
+  background-image: var(--zyntax-gradient) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="border-color"] > * {
+  border-color: var(--zyntax-border-color) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="border-width"] > * {
+  border-width: var(--zyntax-border-width) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="border-style"] > * {
+  border-style: var(--zyntax-border-style) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="radius"] > * {
+  border-radius: var(--zyntax-radius) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="font"] > * {
+  font-family: var(--zyntax-font) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="weight"] > * {
+  font-weight: var(--zyntax-font-weight) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="font-size"] > * {
+  font-size: var(--zyntax-font-size) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="align"] > * {
+  text-align: var(--zyntax-align) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="spacing"] > * {
+  letter-spacing: var(--zyntax-spacing) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="shadow"] > * {
+  box-shadow: var(--zyntax-shadow) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="width"] > * {
+  width: var(--zyntax-width) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="min-height"] > * {
+  min-height: var(--zyntax-min-height) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="hover-bg"]:hover > * {
+  background-color: var(--zyntax-hover-bg) !important;
+  background-image: none !important;
+}
+
+.zyntax-styled[data-zyntax-design~="hover-color"]:hover > * {
+  color: var(--zyntax-hover-color) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="hover-scale"]:hover > * {
+  scale: var(--zyntax-hover-scale);
+}
+
+/* Apply form-field design to the actual control. */
+
+.zyntax-styled[data-zyntax-design~="background"]
+  > label > :is(input:not([type="checkbox"]), textarea, select) {
+  background-color: var(--zyntax-bg) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="color"]
+  > label > :is(input, textarea, select) {
+  color: var(--zyntax-color) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="radius"]
+  > label > :is(input, textarea, select) {
+  border-radius: var(--zyntax-radius) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="border-color"]
+  > label > :is(input, textarea, select) {
+  border-color: var(--zyntax-border-color) !important;
+}
+
+.zyntax-styled[data-zyntax-design~="border-width"]
+  > label > :is(input, textarea, select) {
+  border-width: var(--zyntax-border-width) !important;
+}
+
+.zyntax-styled[data-zyntax-type="input"] > label,
+.zyntax-styled[data-zyntax-type="textarea"] > label,
+.zyntax-styled[data-zyntax-type="dropdown"] > label {
+  border-width: 0 !important;
+  background-color: transparent !important;
+}
+
+/* ========================================
+   ZYNTAX ANIMATIONS
+======================================== */
+
+@keyframes zyntax-fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes zyntax-slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(35px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zyntax-slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-35px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zyntax-slideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes zyntax-slideRight {
+  from {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes zyntax-zoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes zyntax-zoomOut {
+  from {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes zyntax-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  40% {
+    transform: translateY(-22px);
+  }
+
+  60% {
+    transform: translateY(-10px);
+  }
+
+  80% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes zyntax-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes zyntax-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+
+@keyframes zyntax-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes zyntax-flip {
+  from {
+    opacity: 0;
+    transform: perspective(800px) rotateY(90deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: perspective(800px) rotateY(0deg);
+  }
+}
+
+@keyframes zyntax-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes zyntax-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 rgba(99, 102, 241, 0));
+  }
+
+  50% {
+    filter: drop-shadow(0 0 12px rgba(99, 102, 241, 0.75));
+  }
+}
+
+/* Respect operating system accessibility preferences. */
+
+@media (prefers-reduced-motion: reduce) {
+  .zyntax-styled {
+    animation: none !important;
+  }
+
+  .zyntax-styled > * {
+    transition: none !important;
+    scale: 1 !important;
+  }
+}
+
+/* ========================================
+   ZYNTAX 2.0 — FREE-FORM DESIGN CANVAS
+======================================== */
+
+.zyntax-canvas-frame {
+  position: relative;
+  overflow: hidden;
+}
+
+.zyntax-canvas-node {
+  outline: none;
+}
+
+.zyntax-canvas-node[data-layout="true"] {
+  outline: none;
+}
+
+.zyntax-node-fill {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.zyntax-node-fill > .zyntax-styled {
+  width: 100%;
+  height: 100%;
+}
+
+.zyntax-node-fill > .zyntax-styled > * {
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box;
+}
+
+.zyntax-hover-box {
+  position: absolute;
+  z-index: 35;
+  border: 1px solid #818cf8;
+  pointer-events: none;
+}
+
+.zyntax-selection-box {
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  border: 1.5px solid #4f46e5;
+  pointer-events: none;
+}
+
+.zyntax-size-label {
+  position: absolute;
+  left: 50%;
+  top: -26px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: #4f46e5;
+  color: #ffffff;
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.zyntax-resize-handle {
+  position: absolute;
+  z-index: 41;
+  display: block;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid #4f46e5;
+  border-radius: 2px;
+  background: #ffffff;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.zyntax-resize-nw {
+  left: -5px;
+  top: -5px;
+  cursor: nwse-resize;
+}
+
+.zyntax-resize-n {
+  left: 50%;
+  top: -5px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+
+.zyntax-resize-ne {
+  right: -5px;
+  top: -5px;
+  cursor: nesw-resize;
+}
+
+.zyntax-resize-e {
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.zyntax-resize-se {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+
+.zyntax-resize-s {
+  left: 50%;
+  bottom: -5px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+
+.zyntax-resize-sw {
+  left: -5px;
+  bottom: -5px;
+  cursor: nesw-resize;
+}
+
+.zyntax-resize-w {
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.zyntax-snap-guide {
+  position: absolute;
+  z-index: 50;
+  background: #ec4899;
+  pointer-events: none;
+}
+
+.zyntax-snap-guide-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.zyntax-snap-guide-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.zyntax-marquee {
+  position: absolute;
+  z-index: 45;
+  box-sizing: border-box;
+  border: 1px solid #6366f1;
+  background: rgba(99, 102, 241, 0.12);
+  pointer-events: none;
+}
+
+.zyntax-inline-edit {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+}
+
+.zyntax-inline-field {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 24px;
+  box-sizing: border-box;
+  border: 1.5px solid #4f46e5;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 2px 4px;
+  font: inherit;
+  line-height: 1.3;
+  outline: none;
+  resize: none;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+}
+
+.zyntax-canvas-drop {
+  box-shadow: inset 0 0 0 2px #818cf8;
+}
+
+/* ZYNTAX 2.0 — FUNCTIONAL FRONTEND BUILDER */
+
+.zyntax-field:focus {
+  border-color: var(--zyntax-focus, #4f46e5);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15);
+}
+
+.zyntax-repeat-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    var(--cols-desktop, 3),
+    minmax(0, 1fr)
+  );
+  gap: var(--repeat-gap, 16px);
+}
+
+@media (max-width: 1024px) {
+  .zyntax-repeat-grid {
+    grid-template-columns: repeat(
+      var(--cols-tablet, 2),
+      minmax(0, 1fr)
+    );
+  }
+}
+
+@media (max-width: 640px) {
+  .zyntax-repeat-grid {
+    grid-template-columns: repeat(
+      var(--cols-mobile, 1),
+      minmax(0, 1fr)
+    );
+  }
+}
+
+.zyntax-repeat-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--repeat-gap, 12px);
+}
+
+.zyntax-repeat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--repeat-gap, 12px);
+}
+
+.zyntax-repeat-carousel {
+  display: flex;
+  gap: var(--repeat-gap, 12px);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+
+.zyntax-repeat-carousel > * {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.zyntax-switch {
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.15s;
+  flex: 0 0 auto;
+}
+
+.zyntax-switch:checked {
+  background: #4f46e5;
+}
+
+.zyntax-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s;
+}
+
+.zyntax-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.zyntax-form-indicator {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 11px;
+  padding: 2px 10px;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+}
+
+.zyntax-form-drop-active {
+  outline: 2px dashed #6366f1;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.zyntax-form-quick {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  font-size: 11px;
+  max-width: 420px;
+}
+
+.zyntax-form-quick > button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.zyntax-form-quick > button:hover {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+  color: #4338ca;
+}
+
+.zyntax-form-field-menu {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.zyntax-form-field-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.zyntax-form-field-menu button:hover {
+  background: #eef2ff;
+  color: #3730a3;
+}

@@ -1,0 +1,485 @@
+import {
+  Component,
+  useEffect,
+  useState,
+  type ReactNode
+} from "react";
+
+import Renderer from "@/components/Renderer";
+
+import {
+  DefinitionSchema,
+  RouteSchema,
+  matchPage,
+  pageCanvas,
+  pageUsesCanvas,
+  type AppDefinition
+} from "@/lib/model";
+
+import { useAppRuntime } from "@/lib/app-runtime";
+import { evaluatePageAccess } from "@/lib/data";
+import { RuntimeContext } from "@/lib/runtime-context";
+
+import projectData from "./project.json";
+
+const validation = DefinitionSchema.safeParse(
+  projectData.definition
+);
+
+class ApplicationErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("Application rendering failed:", error);
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-slate-50 p-8">
+          <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
+            <h1 className="text-xl font-semibold text-red-600">
+              Unable to render this application
+            </h1>
+            <p className="mt-3 text-sm text-slate-500">
+              Check the application configuration and
+              browser console.
+            </p>
+            <button
+              className="btn-primary mt-5"
+              onClick={() => window.location.reload()}
+            >
+              Reload application
+            </button>
+          </div>
+        </main>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+function resolveRoute(): string {
+  const hash = window.location.hash;
+
+  // Existing exported applications may use #/login.
+  let route = hash.startsWith("#/")
+    ? hash.slice(1)
+    : window.location.pathname;
+
+  if (route === "/index.html") {
+    route = "/";
+  }
+
+  if (route.length > 1) {
+    route = route.replace(/\/+$/, "");
+  }
+
+  const parsed = RouteSchema.safeParse(route);
+
+  return parsed.success
+    ? parsed.data
+    : "/__invalid_route__";
+}
+
+function readQuery(): Record<string, string> {
+  const result: Record<string, string> = {};
+
+  const params = new URLSearchParams(window.location.search);
+
+  for (const [key, value] of params.entries()) {
+    result[key] = value;
+  }
+
+  return result;
+}
+
+function ApplicationRuntime({
+  definition
+}: {
+  definition: AppDefinition;
+}) {
+  const [route, setRoute] = useState(resolveRoute);
+  const [queryParams, setQueryParams] = useState<
+    Record<string, string>
+  >(readQuery);
+  const [notifications, setNotifications] = useState<string[]>(
+    []
+  );
+  const [error, setError] = useState("");
+
+  const match = matchPage(definition.pages, route);
+  const page = match?.page;
+  const routeParams = match?.params ?? {};
+
+  useEffect(() => {
+    function handleHistoryChange() {
+      setRoute(resolveRoute());
+      setQueryParams(readQuery());
+      setNotifications([]);
+      setError("");
+    }
+
+    window.addEventListener("popstate", handleHistoryChange);
+    window.addEventListener("hashchange", handleHistoryChange);
+
+    return () => {
+      window.removeEventListener(
+        "popstate",
+        handleHistoryChange
+      );
+      window.removeEventListener(
+        "hashchange",
+        handleHistoryChange
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!notifications.length) return;
+
+    const timer = window.setTimeout(() => {
+      setNotifications([]);
+    }, 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [notifications]);
+
+  useEffect(() => {
+    const currentPage = matchPage(
+      definition.pages,
+      route
+    )?.page;
+
+    document.title = currentPage
+      ? `${currentPage.name} | ${projectData.name}`
+      : projectData.name;
+  }, [route, definition.pages]);
+
+  useEffect(() => {
+    // Only apply startup routing on the initial bare root URL.
+    if (
+      window.location.pathname !== "/" ||
+      window.location.hash
+    ) {
+      return;
+    }
+
+    const configuredStart = definition.pages.find(
+      (item) => item.key === definition.startPageKey
+    );
+
+    const rootPage = definition.pages.find(
+      (item) => item.route === "/"
+    );
+
+    const firstNonEmptyPage = definition.pages.find((item) =>
+      item.components.some(
+        (component) =>
+          component.visible && component.parent === null
+      )
+    );
+
+    const startupPage =
+      configuredStart ??
+      (rootPage && rootPage.components.length > 0
+        ? rootPage
+        : firstNonEmptyPage ?? rootPage);
+
+    if (startupPage && startupPage.route !== "/") {
+      window.history.replaceState(
+        null,
+        "",
+        startupPage.route
+      );
+
+      setRoute(startupPage.route);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function navigate(target: string) {
+    const safeRoute = RouteSchema.safeParse(target);
+
+    if (!safeRoute.success) {
+      setError("Invalid navigation target.");
+      return;
+    }
+
+    const destination = matchPage(
+      definition.pages,
+      safeRoute.data
+    );
+
+    if (!destination) {
+      setError(`Page not found: ${target}`);
+      return;
+    }
+
+    window.history.pushState(null, "", safeRoute.data);
+    setRoute(safeRoute.data);
+    setQueryParams(readQuery());
+    setError("");
+    window.scrollTo({
+      top: 0,
+      behavior: "instant"
+    });
+  }
+
+  const {
+    value: runtimeValue,
+    authLoading,
+    authenticated,
+    user
+  } = useAppRuntime({
+    definition,
+    route,
+    routeParams,
+    queryParams,
+    navigate,
+    navigateBack: () => window.history.back(),
+    onNotify: (message) =>
+      setNotifications((current) => [
+        ...current,
+        message
+      ]),
+    onError: (message) => setError(message)
+  });
+
+  const guard = page
+    ? evaluatePageAccess(page, definition, {
+        authenticated,
+        authLoading,
+        user,
+        resolve: {
+          variables: runtimeValue.variables,
+          apis: runtimeValue.apis,
+          user: runtimeValue.user,
+          authenticated: runtimeValue.authenticated,
+          routeParams,
+          queryParams
+        }
+      })
+    : {
+        loading: false,
+        allowed: false,
+        redirect: "",
+        denied: false
+      };
+
+  useEffect(() => {
+    if (
+      page &&
+      !guard.loading &&
+      !guard.allowed &&
+      guard.redirect
+    ) {
+      navigate(guard.redirect);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    page?.key,
+    guard.loading,
+    guard.allowed,
+    guard.redirect
+  ]);
+
+  if (!page) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <h1 className="text-6xl font-bold text-slate-900">
+            404
+          </h1>
+          <p className="mt-4 text-slate-500">
+            Page not found: {route}
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-6"
+            onClick={() => navigate("/")}
+          >
+            Go home
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (guard.loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-sm text-slate-500">
+          Checking session…
+        </p>
+      </main>
+    );
+  }
+
+  if (guard.denied) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
+          <h1 className="text-xl font-semibold text-slate-900">
+            Access denied
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            You do not have access to this page.
+          </p>
+          <button
+            type="button"
+            className="btn-primary mt-5"
+            onClick={() => navigate("/")}
+          >
+            Go home
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!guard.allowed) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-sm text-slate-500">Redirecting…</p>
+      </main>
+    );
+  }
+
+  const hasVisibleContent = page.components.some(
+    (component) =>
+      component.parent === null && component.visible
+  );
+
+  return (
+    <main className="min-h-screen bg-white">
+      {error && (
+        <div
+          role="alert"
+          className="border-b border-red-200 bg-red-50 p-4 text-red-700"
+        >
+          {error}
+        </div>
+      )}
+
+      {notifications.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-5 top-5 z-50 space-y-2"
+        >
+          {notifications.map((message, index) => (
+            <div
+              key={index}
+              className="rounded-lg bg-slate-900 px-5 py-3 text-white shadow-lg"
+            >
+              {message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div
+        key={page.key}
+        className={
+          hasVisibleContent
+            ? "overflow-auto p-6"
+            : "mx-auto max-w-5xl p-8"
+        }
+      >
+        {!hasVisibleContent ? (
+          <div className="flex min-h-[60vh] items-center justify-center">
+            <div className="text-center">
+              <h1 className="text-xl font-semibold text-slate-700">
+                {page.name}
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                This page has no visible components.
+              </p>
+              {import.meta.env.DEV && (
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  {definition.pages
+                    .filter((item) => item.key !== page.key)
+                    .map((item) => (
+                      <button
+                        type="button"
+                        key={item.key}
+                        className="btn-secondary"
+                        onClick={() => navigate(item.route)}
+                      >
+                        {item.name}
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <RuntimeContext.Provider value={runtimeValue}>
+            {pageUsesCanvas(page) ? (
+              <div
+                className="relative mx-auto overflow-hidden bg-white shadow-sm"
+                style={{
+                  width: pageCanvas(page).width,
+                  height: pageCanvas(page).height
+                }}
+              >
+                <Renderer components={page.components} />
+              </div>
+            ) : (
+              <div className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm">
+                <Renderer components={page.components} />
+              </div>
+            )}
+          </RuntimeContext.Provider>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Application() {
+  if (!validation.success) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="max-w-lg rounded-xl border bg-white p-8">
+          <h1 className="text-xl font-semibold text-red-600">
+            Invalid application configuration
+          </h1>
+          <p className="mt-3 text-sm text-slate-600">
+            The exported project could not be loaded.
+          </p>
+          <ul className="mt-4 space-y-2 text-sm text-red-600">
+            {validation.error.issues
+              .slice(0, 5)
+              .map((issue, index) => (
+                <li key={index}>
+                  {issue.path.join(".")}: {issue.message}
+                </li>
+              ))}
+          </ul>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <ApplicationRuntime definition={validation.data} />
+  );
+}
+
+export default function App() {
+  return (
+    <ApplicationErrorBoundary>
+      <Application />
+    </ApplicationErrorBoundary>
+  );
+}

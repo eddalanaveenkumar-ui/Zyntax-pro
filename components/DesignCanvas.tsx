@@ -1,0 +1,2239 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject
+} from "react";
+
+import { useDroppable } from "@dnd-kit/core";
+
+import PositionableContent from "./PositionableContent";
+import StyledContent from "./StyledContent";
+
+import {
+  componentLayoutStyle,
+  defaultLayoutFor,
+  isPositionable,
+  pageCanvas,
+  type ComponentDefinition,
+  type ComponentLayout,
+  type PageDefinition
+} from "@/lib/model";
+
+import {
+  createPaletteComponent,
+  paletteGroups
+} from "@/lib/palette";
+
+import {
+  renderRegistered,
+  registry,
+  type RenderContext
+} from "@/lib/registry";
+
+import { snapBounds, type Rect } from "@/lib/alignment";
+
+import { duplicateComponents } from "@/lib/tree";
+
+export type EditorTool = "select" | "hand";
+
+interface Props {
+  page: PageDefinition;
+  selectedKeys: string[];
+  tool: EditorTool;
+  zoom: number;
+  editingTextKey: string | null;
+  fitToken: number;
+  frameRef: RefObject<HTMLDivElement | null>;
+  onSelect: (keys: string[]) => void;
+  onChangeComponents: (
+    components: ComponentDefinition[],
+    record?: boolean
+  ) => void;
+  onEditingText: (key: string | null) => void;
+  onZoomChange: (zoom: number) => void;
+  onSelectionBoxes: (boxes: Record<string, Rect>) => void;
+  onContextMenu?: (info: {
+    clientX: number;
+    clientY: number;
+    key: string | null;
+  }) => void;
+  dropFormKey?: string | null;
+}
+
+const quickFieldTypes = new Set([
+  "input",
+  "textarea",
+  "checkbox",
+  "checkboxGroup",
+  "dropdown",
+  "radio",
+  "toggle",
+  "rating",
+  "tags",
+  "multiSelect",
+  "autocomplete",
+  "fileUpload",
+  "otp",
+  "dateRange"
+]);
+
+const quickFieldItems = paletteGroups.flatMap((group) =>
+  group.items.filter((item) =>
+    quickFieldTypes.has(item.type)
+  )
+);
+
+function formAutoLayout(
+  component: ComponentDefinition | undefined
+): boolean {
+  return Boolean(
+    component &&
+      component.type === "form" &&
+      (component.formLayout === "vertical" ||
+        component.formLayout === "horizontal" ||
+        component.formLayout === "grid")
+  );
+}
+
+function formKeyAtPoint(
+  clientX: number,
+  clientY: number
+): string | null {
+  if (typeof document === "undefined") return null;
+
+  for (const element of document.elementsFromPoint(
+    clientX,
+    clientY
+  )) {
+    const formNode = (element as HTMLElement).closest?.(
+      "[data-form-node]"
+    );
+
+    if (formNode) {
+      return formNode.getAttribute("data-form-node");
+    }
+  }
+
+  return null;
+}
+
+type ResizeDirection =
+  | "nw"
+  | "n"
+  | "ne"
+  | "e"
+  | "se"
+  | "s"
+  | "sw"
+  | "w";
+
+const resizeDirections: ResizeDirection[] = [
+  "nw",
+  "n",
+  "ne",
+  "e",
+  "se",
+  "s",
+  "sw",
+  "w"
+];
+
+const MIN_SIZE = 8;
+const SNAP_TOLERANCE = 6;
+const STAGE_MARGIN = 60;
+const MAX_HISTORY_TEXT = 5000;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function roundRect(rect: Rect): Rect {
+  return {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  };
+}
+
+function sameRectMap(
+  a: Record<string, Rect>,
+  b: Record<string, Rect>
+) {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+
+  if (aKeys.length !== bKeys.length) return false;
+
+  for (const key of aKeys) {
+    const left = a[key];
+    const right = b[key];
+
+    if (!right) return false;
+
+    if (
+      Math.abs(left.x - right.x) > 0.5 ||
+      Math.abs(left.y - right.y) > 0.5 ||
+      Math.abs(left.width - right.width) > 0.5 ||
+      Math.abs(left.height - right.height) > 0.5
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function intersects(a: Rect, b: Rect) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+function withLayout(
+  component: ComponentDefinition,
+  layout: ComponentLayout
+): ComponentDefinition {
+  const next = { ...component, layout } as ComponentDefinition;
+
+  if ("position" in next) {
+    delete (next as { position?: unknown }).position;
+  }
+
+  return next;
+}
+
+function withEditableText(
+  component: ComponentDefinition,
+  value: string
+): ComponentDefinition {
+  if (component.type === "heading" || component.type === "text") {
+    return {
+      ...component,
+      content: value.slice(0, MAX_HISTORY_TEXT)
+    };
+  }
+
+  if (component.type === "button" || component.type === "badge") {
+    return {
+      ...component,
+      label: value.slice(0, 200)
+    };
+  }
+
+  return component;
+}
+
+function editableText(
+  component: ComponentDefinition
+): string | null {
+  if (component.type === "heading" || component.type === "text") {
+    return component.content;
+  }
+
+  if (component.type === "button" || component.type === "badge") {
+    return component.label;
+  }
+
+  return null;
+}
+
+function isTextEditable(component: ComponentDefinition) {
+  return editableText(component) !== null;
+}
+
+function isTypingTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
+/*
+ * Top-level selected keys: drop keys whose ancestor is also
+ * selected, so dragging a group does not move children twice.
+ */
+function topLevelKeys(
+  components: ComponentDefinition[],
+  keys: string[]
+): string[] {
+  const selected = new Set(keys);
+  const byKey = new Map(
+    components.map((component) => [component.key, component])
+  );
+
+  return keys.filter((key) => {
+    let parent = byKey.get(key)?.parent ?? null;
+
+    while (parent !== null) {
+      if (selected.has(parent)) return false;
+
+      parent = byKey.get(parent)?.parent ?? null;
+    }
+
+    return true;
+  });
+}
+
+interface StartItem {
+  key: string;
+  layout: ComponentLayout;
+  originX: number;
+  originY: number;
+  frameX: number;
+  frameY: number;
+}
+
+export default function DesignCanvas({
+  page,
+  selectedKeys,
+  tool,
+  zoom,
+  editingTextKey,
+  fitToken,
+  frameRef,
+  onSelect,
+  onChangeComponents,
+  onEditingText,
+  onZoomChange,
+  onSelectionBoxes,
+  onContextMenu,
+  dropFormKey
+}: Props) {
+  const components = page.components;
+  const canvas = pageCanvas(page);
+  const scale = zoom;
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nodeElements = useRef(
+    new Map<string, HTMLDivElement>()
+  );
+  const componentsRef = useRef(components);
+  const zoomRef = useRef(zoom);
+  const selectedKeysRef = useRef(selectedKeys);
+  const toolRef = useRef(tool);
+  const editingTextRef = useRef(editingTextKey);
+  const spaceRef = useRef(false);
+  const centerOnNextZoomRef = useRef(false);
+  const zoomAnchorRef = useRef<{
+    clientX: number;
+    clientY: number;
+    pageX: number;
+    pageY: number;
+  } | null>(null);
+  const previousZoomRef = useRef(zoom);
+  const textRecordedRef = useRef(false);
+  const dragStateRef = useRef<{ moved: boolean } | null>(
+    null
+  );
+
+  const [selectionBoxes, setSelectionBoxes] = useState<
+    Record<string, Rect>
+  >({});
+  const [hover, setHover] = useState<{
+    key: string;
+    box: Rect;
+  } | null>(null);
+  const [hoverKey, setHoverKey] = useState<string | null>(
+    null
+  );
+  const [guides, setGuides] = useState<{
+    vertical: number[];
+    horizontal: number[];
+  }>({ vertical: [], horizontal: [] });
+  const [marquee, setMarquee] = useState<Rect | null>(
+    null
+  );
+  const [panning, setPanning] = useState(false);
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [textDraft, setTextDraft] = useState("");
+  const [dragFormTarget, setDragFormTarget] = useState<
+    string | null
+  >(null);
+  const [fieldMenuOpen, setFieldMenuOpen] = useState(false);
+  const [fieldSearch, setFieldSearch] = useState("");
+
+  const selectedForm =
+    selectedKeys.length === 1
+      ? components.find(
+          (component) =>
+            component.key === selectedKeys[0] &&
+            component.type === "form"
+        )
+      : undefined;
+
+  useEffect(() => {
+    setFieldMenuOpen(false);
+    setFieldSearch("");
+  }, [selectedKeys.join(",")]);
+
+  const { setNodeRef, isOver } = useDroppable({
+    id: "canvas",
+    data: { parent: null }
+  });
+
+  componentsRef.current = components;
+  zoomRef.current = zoom;
+  selectedKeysRef.current = selectedKeys;
+  toolRef.current = tool;
+  editingTextRef.current = editingTextKey;
+
+  const context: RenderContext = {
+    editing: true,
+    text: (value) => value,
+    run: () => {}
+  };
+
+  function commit(
+    next: ComponentDefinition[],
+    record: boolean
+  ) {
+    if (next === componentsRef.current) return;
+
+    componentsRef.current = next;
+    onChangeComponents(next, record);
+  }
+
+  function frameOrigin() {
+    const rect = frameRef.current?.getBoundingClientRect();
+
+    return {
+      left: rect?.left ?? 0,
+      top: rect?.top ?? 0
+    };
+  }
+
+  function parentOriginInFrame(parentKey: string | null) {
+    if (!parentKey) return { x: 0, y: 0 };
+
+    const parent = componentsRef.current.find(
+      (component) => component.key === parentKey
+    );
+
+    const element = nodeElements.current.get(parentKey);
+
+    if (!parent || !element) return { x: 0, y: 0 };
+
+    const frame = frameOrigin();
+    const rect = element.getBoundingClientRect();
+
+    return {
+      x:
+        (rect.left - frame.left) / scale +
+        parent.padding,
+      y:
+        (rect.top - frame.top) / scale +
+        parent.padding
+    };
+  }
+
+  /*
+   * Measure a node in page frame coordinates. Layout nodes use
+   * their wrapper box; flow nodes use the tight pixel box of
+   * the rendered control (not the full-width row).
+   */
+  function measureBox(
+    component: ComponentDefinition
+  ): Rect | null {
+    const element = nodeElements.current.get(
+      component.key
+    );
+
+    if (!element) return null;
+
+    let target: Element = element;
+
+    if (!component.layout) {
+      const visual = element.querySelector(
+        "[data-visual-root]"
+      );
+
+      if (visual) target = visual;
+    }
+
+    const frame = frameOrigin();
+    const rect = target.getBoundingClientRect();
+
+    if (rect.width === 0 && rect.height === 0) {
+      return null;
+    }
+
+    return {
+      x: (rect.left - frame.left) / scale,
+      y: (rect.top - frame.top) / scale,
+      width: rect.width / scale,
+      height: rect.height / scale
+    };
+  }
+
+  function layoutFromMeasurement(
+    component: ComponentDefinition
+  ): ComponentLayout | null {
+    if (component.layout) {
+      return { ...component.layout };
+    }
+
+    const box = measureBox(component);
+
+    if (!box) return null;
+
+    const origin = parentOriginInFrame(
+      component.parent
+    );
+
+    return {
+      x: box.x - origin.x,
+      y: box.y - origin.y,
+      width: box.width,
+      height: box.height
+    };
+  }
+
+  // Keep selection boxes in sync with the live DOM.
+  useLayoutEffect(() => {
+    const next: Record<string, Rect> = {};
+
+    for (const key of selectedKeys) {
+      const component = components.find(
+        (item) => item.key === key
+      );
+
+      if (!component) continue;
+
+      const box = measureBox(component);
+
+      if (box) next[key] = roundRect(box);
+    }
+
+    setSelectionBoxes((current) =>
+      sameRectMap(current, next) ? current : next
+    );
+
+    onSelectionBoxes(next);
+
+    if (hoverKey && !selectedKeys.includes(hoverKey)) {
+      const component = components.find(
+        (item) => item.key === hoverKey
+      );
+
+      const box = component
+        ? measureBox(component)
+        : null;
+
+      if (component && box) {
+        const rounded = roundRect(box);
+
+        setHover((current) =>
+          current &&
+          current.key === hoverKey &&
+          sameRectMap(
+            { box: current.box },
+            { box: rounded }
+          )
+            ? current
+            : { key: hoverKey, box: rounded }
+        );
+      } else {
+        setHover(null);
+      }
+    } else {
+      setHover(null);
+    }
+  });
+
+  useEffect(() => {
+    componentsRef.current = components;
+  }, [components]);
+
+  function fit() {
+    const container = scrollRef.current;
+
+    if (!container) return;
+
+    const availableWidth = container.clientWidth - 140;
+    const availableHeight =
+      container.clientHeight - 140;
+
+    if (availableWidth <= 0 || availableHeight <= 0) {
+      return;
+    }
+
+    const next = clamp(
+      Math.round(
+        Math.min(
+          availableWidth / canvas.width,
+          availableHeight / canvas.height,
+          1
+        ) * 100
+      ) / 100,
+      0.1,
+      1
+    );
+
+    zoomAnchorRef.current = null;
+
+    if (Math.abs(next - zoomRef.current) < 0.001) {
+      container.scrollLeft =
+        (container.scrollWidth - container.clientWidth) /
+        2;
+      container.scrollTop =
+        (container.scrollHeight -
+          container.clientHeight) /
+        2;
+      return;
+    }
+
+    centerOnNextZoomRef.current = true;
+    onZoomChange(next);
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(fit, 0);
+
+    return () => window.clearTimeout(timer);
+    // Fit when the page changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.key, canvas.width, canvas.height]);
+
+  useEffect(() => {
+    if (fitToken > 0) fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitToken]);
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+
+    if (!container) return;
+
+    const previous = previousZoomRef.current;
+
+    if (previous === zoom) return;
+
+    previousZoomRef.current = zoom;
+
+    if (centerOnNextZoomRef.current) {
+      centerOnNextZoomRef.current = false;
+      zoomAnchorRef.current = null;
+
+      container.scrollLeft =
+        (container.scrollWidth - container.clientWidth) /
+        2;
+      container.scrollTop =
+        (container.scrollHeight -
+          container.clientHeight) /
+        2;
+
+      return;
+    }
+
+    const anchor = zoomAnchorRef.current;
+    const frameRect =
+      frameRef.current?.getBoundingClientRect();
+
+    if (anchor && frameRect) {
+      zoomAnchorRef.current = null;
+
+      const anchorClientX =
+        frameRect.left + anchor.pageX * zoom;
+      const anchorClientY =
+        frameRect.top + anchor.pageY * zoom;
+
+      container.scrollLeft +=
+        anchorClientX - anchor.clientX;
+      container.scrollTop +=
+        anchorClientY - anchor.clientY;
+
+      return;
+    }
+
+    const ratio = zoom / previous;
+
+    container.scrollLeft =
+      (container.scrollLeft + container.clientWidth / 2) *
+        ratio -
+      container.clientWidth / 2;
+
+    container.scrollTop =
+      (container.scrollTop + container.clientHeight / 2) *
+        ratio -
+      container.clientHeight / 2;
+  }, [zoom]);
+
+  // Keep the draft text in sync when inline editing starts.
+  useEffect(() => {
+    if (!editingTextKey) return;
+
+    const component = componentsRef.current.find(
+      (item) => item.key === editingTextKey
+    );
+
+    if (!component) return;
+
+    const value = editableText(component);
+
+    if (value !== null) {
+      setTextDraft(value);
+      textRecordedRef.current = false;
+    }
+  }, [editingTextKey]);
+
+  // Ctrl + wheel zoom.
+  useEffect(() => {
+    const container = scrollRef.current;
+
+    if (!container) return;
+
+    function handleWheel(event: WheelEvent) {
+      if (!event.ctrlKey && !event.metaKey) return;
+
+      event.preventDefault();
+
+      const current = zoomRef.current;
+      const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+
+      const next = clamp(
+        Math.round(current * factor * 100) / 100,
+        0.1,
+        4
+      );
+
+      if (next === current) return;
+
+      const rect = frameRef.current?.getBoundingClientRect();
+
+      if (rect) {
+        zoomAnchorRef.current = {
+          clientX: event.clientX,
+          clientY: event.clientY,
+          pageX: (event.clientX - rect.left) / current,
+          pageY: (event.clientY - rect.top) / current
+        };
+      }
+
+      centerOnNextZoomRef.current = false;
+      onZoomChange(next);
+    }
+
+    container.addEventListener("wheel", handleWheel, {
+      passive: false
+    });
+
+    return () => {
+      container.removeEventListener("wheel", handleWheel);
+    };
+  }, [onZoomChange]);
+
+  // Space to pan, arrow keys to nudge.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (isTypingTarget(event.target)) return;
+
+      if (
+        event.code === "Space" &&
+        !spaceRef.current &&
+        !editingTextRef.current
+      ) {
+        spaceRef.current = true;
+        setSpacePressed(true);
+        event.preventDefault();
+        return;
+      }
+
+      const arrows = [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown"
+      ];
+
+      if (!arrows.includes(event.key)) return;
+
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+
+      const keys = topLevelKeys(
+        componentsRef.current,
+        selectedKeysRef.current
+      );
+
+      if (keys.length === 0) return;
+
+      event.preventDefault();
+
+      const step = event.shiftKey ? 10 : 1;
+
+      const dx =
+        event.key === "ArrowLeft"
+          ? -step
+          : event.key === "ArrowRight"
+            ? step
+            : 0;
+
+      const dy =
+        event.key === "ArrowUp"
+          ? -step
+          : event.key === "ArrowDown"
+            ? step
+            : 0;
+
+      let changed = false;
+
+      const keySet = new Set(keys);
+
+      const next = componentsRef.current.map(
+        (component) => {
+          if (!keySet.has(component.key)) {
+            return component;
+          }
+
+          if (component.layout?.locked) {
+            return component;
+          }
+
+          if (!component.visible) return component;
+
+          const layout = layoutFromMeasurement(
+            component
+          );
+
+          if (!layout) return component;
+
+          changed = true;
+
+          return withLayout(component, {
+            ...layout,
+            x: layout.x + dx,
+            y: layout.y + dy
+          });
+        }
+      );
+
+      if (changed) commit(next, true);
+    }
+
+    function handleKeyUp(event: KeyboardEvent) {
+      if (event.code === "Space") {
+        spaceRef.current = false;
+        setSpacePressed(false);
+      }
+    }
+
+    function handleBlur() {
+      spaceRef.current = false;
+      setSpacePressed(false);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
+
+    return () => {
+      window.removeEventListener(
+        "keydown",
+        handleKeyDown
+      );
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function startItemFor(
+    component: ComponentDefinition
+  ): StartItem | null {
+    const origin = parentOriginInFrame(
+      component.parent
+    );
+
+    if (component.layout) {
+      return {
+        key: component.key,
+        layout: { ...component.layout },
+        originX: origin.x,
+        originY: origin.y,
+        frameX: origin.x + component.layout.x,
+        frameY: origin.y + component.layout.y
+      };
+    }
+
+    const box = measureBox(component);
+
+    if (!box) return null;
+
+    return {
+      key: component.key,
+      layout: {
+        x: box.x - origin.x,
+        y: box.y - origin.y,
+        width: box.width,
+        height: box.height
+      },
+      originX: origin.x,
+      originY: origin.y,
+      frameX: box.x,
+      frameY: box.y
+    };
+  }
+
+  function frameBoundsFor(
+    parentKey: string | null
+  ): { width: number; height: number } | null {
+    if (parentKey === null) {
+      return {
+        width: canvas.width,
+        height: canvas.height
+      };
+    }
+
+    const parent = componentsRef.current.find(
+      (component) => component.key === parentKey
+    );
+
+    if (!parent) return null;
+
+    if (parent.layout) {
+      return {
+        width: parent.layout.width,
+        height: parent.layout.height
+      };
+    }
+
+    const box = measureBox(parent);
+
+    return box
+      ? { width: box.width, height: box.height }
+      : null;
+  }
+
+  function siblingTargets(
+    component: ComponentDefinition,
+    keys: Set<string>
+  ): Rect[] {
+    const origin = parentOriginInFrame(
+      component.parent
+    );
+
+    const targets: Rect[] = [];
+
+    for (const other of componentsRef.current) {
+      if (
+        other.parent !== component.parent ||
+        keys.has(other.key) ||
+        !other.visible
+      ) {
+        continue;
+      }
+
+      if (other.layout) {
+        targets.push({
+          x: other.layout.x,
+          y: other.layout.y,
+          width: other.layout.width,
+          height: other.layout.height
+        });
+      } else {
+        const box = measureBox(other);
+
+        if (box) {
+          targets.push({
+            x: box.x - origin.x,
+            y: box.y - origin.y,
+            width: box.width,
+            height: box.height
+          });
+        }
+      }
+    }
+
+    return targets;
+  }
+
+  function beginDrag(
+    event: ReactPointerEvent<HTMLDivElement>,
+    keys: string[],
+    primaryKey: string
+  ) {
+    const startX = event.clientX;
+    const startY = event.clientY;
+
+    let current = componentsRef.current;
+    let dragKeys = topLevelKeys(current, keys);
+    let items: StartItem[] = [];
+
+    for (const component of current) {
+      if (dragKeys.includes(component.key)) {
+        const item = startItemFor(component);
+
+        if (item) items.push(item);
+      }
+    }
+
+    if (items.length === 0) return;
+
+    if (event.altKey) {
+      const sourceComponents = current;
+      const clones = duplicateComponents(
+        sourceComponents,
+        dragKeys,
+        { offset: 0 }
+      );
+
+      if (clones.length > 0) {
+        const cloneKeys = new Set(
+          clones.map((item) => item.key)
+        );
+
+        const cloneRoots = clones.filter(
+          (item) =>
+            item.parent === null ||
+            !cloneKeys.has(item.parent)
+        );
+
+        const paired = cloneRoots
+          .map((clone, index) => {
+            const source = items[index];
+
+            return source
+              ? withLayout(clone, {
+                  ...source.layout
+                })
+              : null;
+          })
+          .filter(
+            (item): item is ComponentDefinition =>
+              item !== null
+          );
+
+        if (paired.length === items.length) {
+          const rootCloneKeys = new Set(
+            cloneRoots.map((root) => root.key)
+          );
+
+          const childClones = clones.filter(
+            (clone) => !rootCloneKeys.has(clone.key)
+          );
+
+          current = [
+            ...sourceComponents,
+            ...paired,
+            ...childClones
+          ];
+
+          dragKeys = paired.map((item) => item.key);
+          items = paired.map((item, index) => ({
+            ...items[index],
+            key: item.key
+          }));
+
+          commit(current, true);
+        }
+      }
+    }
+
+    const primary =
+      items.find((item) => item.key === primaryKey) ??
+      items[0];
+
+    const primaryComponent = current.find(
+      (component) => component.key === primary.key
+    );
+
+    if (!primaryComponent) return;
+
+    const dragKeySet = new Set(items.map((item) => item.key));
+    const itemByKey = new Map(
+      items.map((item) => [item.key, item])
+    );
+
+    const origin = {
+      x: primary.originX,
+      y: primary.originY
+    };
+
+    const parentBounds = frameBoundsFor(
+      primaryComponent.parent
+    );
+
+    const targets = siblingTargets(
+      primaryComponent,
+      dragKeySet
+    );
+
+    let moved = false;
+
+    function validTarget(
+      target: string | null
+    ): string | null | undefined {
+      const primaryParent = primaryComponent!.parent;
+
+      if (target === primaryParent) return target;
+
+      if (target !== null) {
+        if (primaryComponent!.type === "form") {
+          return undefined;
+        }
+
+        let cursor: string | null = target;
+
+        while (cursor !== null) {
+          if (dragKeySet.has(cursor)) return undefined;
+
+          cursor =
+            componentsRef.current.find(
+              (item) => item.key === cursor
+            )?.parent ?? null;
+        }
+
+        const targetComponent = componentsRef.current.find(
+          (item) => item.key === target
+        );
+
+        if (
+          !targetComponent ||
+          targetComponent.type !== "form"
+        ) {
+          return undefined;
+        }
+
+        return target;
+      }
+
+      if (primaryParent !== null) {
+        const parentComponent = componentsRef.current.find(
+          (item) => item.key === primaryParent
+        );
+
+        if (parentComponent?.type === "form") return null;
+      }
+
+      return undefined;
+    }
+
+    function handleMove(moveEvent: PointerEvent) {
+      const rawDx = (moveEvent.clientX - startX) / scale;
+      const rawDy = (moveEvent.clientY - startY) / scale;
+
+      if (!moved) {
+        if (
+          Math.abs(moveEvent.clientX - startX) < 2 &&
+          Math.abs(moveEvent.clientY - startY) < 2
+        ) {
+          return;
+        }
+
+        moved = true;
+      }
+
+      const desired = {
+        x: primary.layout.x + rawDx,
+        y: primary.layout.y + rawDy,
+        width: primary.layout.width,
+        height: primary.layout.height
+      };
+
+      const snapped = snapBounds(
+        desired,
+        targets,
+        parentBounds,
+        SNAP_TOLERANCE / scale,
+        !moveEvent.altKey
+      );
+
+      const offsetX = snapped.x - desired.x;
+      const offsetY = snapped.y - desired.y;
+
+      const base = componentsRef.current;
+
+      const next = base.map((component) => {
+        const item = itemByKey.get(component.key);
+
+        if (!item) return component;
+
+        return withLayout(component, {
+          ...item.layout,
+          x: Math.round(
+            item.layout.x + rawDx + offsetX
+          ),
+          y: Math.round(
+            item.layout.y + rawDy + offsetY
+          )
+        });
+      });
+
+      setGuides({
+        vertical: snapped.vertical.map(
+          (value) => value + origin.x
+        ),
+        horizontal: snapped.horizontal.map(
+          (value) => value + origin.y
+        )
+      });
+
+      commit(next, !moved || !dragStateRef.current?.moved);
+      dragStateRef.current = { moved: true };
+
+      const hit = formKeyAtPoint(
+        moveEvent.clientX,
+        moveEvent.clientY
+      );
+      const nextTarget = validTarget(hit);
+
+      setDragFormTarget(
+        nextTarget !== undefined ? nextTarget : null
+      );
+    }
+
+    function handleUp(upEvent: PointerEvent) {
+      window.removeEventListener(
+        "pointermove",
+        handleMove
+      );
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener(
+        "pointercancel",
+        handleUp
+      );
+
+      dragStateRef.current = null;
+      setGuides({ vertical: [], horizontal: [] });
+      setDragFormTarget(null);
+
+      if (
+        !upEvent ||
+        typeof upEvent.clientX !== "number" ||
+        upEvent.type === "pointercancel"
+      ) {
+        return;
+      }
+
+      const hit = formKeyAtPoint(
+        upEvent.clientX,
+        upEvent.clientY
+      );
+      const target = validTarget(hit);
+
+      if (
+        target === undefined ||
+        target === primaryComponent!.parent
+      ) {
+        return;
+      }
+
+      const newOrigin = target
+        ? parentOriginInFrame(target)
+        : { x: 0, y: 0 };
+
+      const base = componentsRef.current;
+
+      const next = base.map((component) => {
+        const item = itemByKey.get(component.key);
+
+        if (!item) return component;
+
+        const live = (component.layout ??
+          item.layout) as ComponentLayout;
+
+        const frameX = item.originX + live.x;
+        const frameY = item.originY + live.y;
+
+        const movedComponent = withLayout(component, {
+          ...live,
+          x: Math.round(frameX - newOrigin.x),
+          y: Math.round(frameY - newOrigin.y)
+        });
+
+        return {
+          ...movedComponent,
+          parent: target
+        } as ComponentDefinition;
+      });
+
+      commit(next, true);
+    }
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+  }
+
+  function resizeNode(
+    component: ComponentDefinition,
+    nextLayout: ComponentLayout
+  ) {
+    const current = componentsRef.current;
+
+    const next = current.map((item) =>
+      item.key === component.key
+        ? withLayout(item, nextLayout)
+        : item
+    );
+
+    commit(next, true);
+  }
+
+  function beginResize(
+    event: ReactPointerEvent<HTMLSpanElement>,
+    direction: ResizeDirection,
+    key: string
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const component = componentsRef.current.find(
+      (item) => item.key === key
+    );
+
+    const box = selectionBoxes[key];
+
+    if (!component || !box) return;
+
+    if (component.layout?.locked) return;
+
+    const measured = layoutFromMeasurement(component);
+
+    if (!measured) return;
+
+    const start: ComponentLayout = measured;
+    const baseComponent: ComponentDefinition = component;
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+
+    function handleMove(moveEvent: PointerEvent) {
+      const dx = (moveEvent.clientX - startX) / scale;
+      const dy = (moveEvent.clientY - startY) / scale;
+
+      let width = start.width;
+      let height = start.height;
+      let x = start.x;
+      let y = start.y;
+
+      if (direction.includes("e")) width = start.width + dx;
+      if (direction.includes("w")) {
+        width = start.width - dx;
+        x = start.x + dx;
+      }
+      if (direction.includes("s")) height = start.height + dy;
+      if (direction.includes("n")) {
+        height = start.height - dy;
+        y = start.y + dy;
+      }
+
+      if (moveEvent.altKey) {
+        // Alt + resize keeps the center fixed.
+        if (direction.includes("e")) {
+          width = start.width + dx * 2;
+        }
+
+        if (direction.includes("w")) {
+          width = start.width - dx * 2;
+        }
+
+        if (direction.includes("s")) {
+          height = start.height + dy * 2;
+        }
+
+        if (direction.includes("n")) {
+          height = start.height - dy * 2;
+        }
+      }
+
+      if (
+        moveEvent.shiftKey &&
+        direction.length === 2 &&
+        start.width > 0 &&
+        start.height > 0
+      ) {
+        const scaleW = width / start.width;
+        const scaleH = height / start.height;
+
+        const factor =
+          Math.abs(scaleW - 1) > Math.abs(scaleH - 1)
+            ? scaleW
+            : scaleH;
+
+        width = start.width * factor;
+        height = start.height * factor;
+      }
+
+      const clampedWidth = Math.max(
+        MIN_SIZE,
+        Math.round(width)
+      );
+      const clampedHeight = Math.max(
+        MIN_SIZE,
+        Math.round(height)
+      );
+
+      if (moveEvent.altKey) {
+        if (direction.includes("e")) {
+          x = start.x - (clampedWidth - start.width) / 2;
+        }
+
+        if (direction.includes("w")) {
+          x =
+            start.x + start.width -
+            (clampedWidth + start.width) / 2;
+        }
+
+        if (direction.includes("s")) {
+          y = start.y - (clampedHeight - start.height) / 2;
+        }
+
+        if (direction.includes("n")) {
+          y =
+            start.y + start.height -
+            (clampedHeight + start.height) / 2;
+        }
+      } else {
+        if (direction.includes("w")) {
+          x = start.x + start.width - clampedWidth;
+        }
+
+        if (direction.includes("n")) {
+          y = start.y + start.height - clampedHeight;
+        }
+      }
+
+      const latest =
+        componentsRef.current.find(
+          (item) => item.key === key
+        ) ?? baseComponent;
+
+      resizeNode(latest, {
+        x: Math.round(x),
+        y: Math.round(y),
+        width: clampedWidth,
+        height: clampedHeight,
+        rotation: latest.layout?.rotation ?? start.rotation,
+        zIndex: latest.layout?.zIndex ?? start.zIndex,
+        locked: latest.layout?.locked ?? start.locked
+      });
+    }
+
+    function handleUp() {
+      window.removeEventListener(
+        "pointermove",
+        handleMove
+      );
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener(
+        "pointercancel",
+        handleUp
+      );
+    }
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+  }
+
+  function handleNodePointerDown(
+    event: ReactPointerEvent<HTMLDivElement>,
+    component: ComponentDefinition
+  ) {
+    if (event.button !== 0) return;
+
+    if (
+      toolRef.current !== "select" ||
+      spaceRef.current
+    ) {
+      return;
+    }
+
+    if (editingTextRef.current === component.key) {
+      return;
+    }
+
+    event.stopPropagation();
+
+    if (event.shiftKey) {
+      const current = selectedKeysRef.current;
+
+      onSelect(
+        current.includes(component.key)
+          ? current.filter((key) => key !== component.key)
+          : [...current, component.key]
+      );
+
+      return;
+    }
+
+    let nextSelection = selectedKeysRef.current;
+
+    if (!nextSelection.includes(component.key)) {
+      nextSelection = [component.key];
+      onSelect(nextSelection);
+    }
+
+    if (component.layout?.locked || !component.visible) {
+      return;
+    }
+
+    const parentComponent = componentsRef.current.find(
+      (item) => item.key === component.parent
+    );
+
+    if (formAutoLayout(parentComponent)) {
+      return;
+    }
+
+    beginDrag(event, nextSelection, component.key);
+  }
+
+  function handleDoubleClick(
+    event: ReactMouseEvent<HTMLDivElement>,
+    component: ComponentDefinition
+  ) {
+    if (toolRef.current !== "select") return;
+
+    event.stopPropagation();
+    event.preventDefault();
+
+    if (!isTextEditable(component)) return;
+
+    onSelect([component.key]);
+    onEditingText(component.key);
+  }
+
+  function handleBackgroundPointerDown(
+    event: ReactPointerEvent<HTMLDivElement>
+  ) {
+    if (event.button === 2) return;
+
+    const wantsPan =
+      toolRef.current === "hand" ||
+      spaceRef.current ||
+      event.button === 1;
+
+    if (wantsPan) {
+      event.preventDefault();
+
+      const container = scrollRef.current;
+
+      if (!container) return;
+
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLeft = container.scrollLeft;
+      const startTop = container.scrollTop;
+
+      setPanning(true);
+
+      function handleMove(moveEvent: PointerEvent) {
+        container!.scrollLeft =
+          startLeft - (moveEvent.clientX - startX);
+        container!.scrollTop =
+          startTop - (moveEvent.clientY - startY);
+      }
+
+      function handleUp() {
+        window.removeEventListener(
+          "pointermove",
+          handleMove
+        );
+        window.removeEventListener("pointerup", handleUp);
+        window.removeEventListener(
+          "pointercancel",
+          handleUp
+        );
+
+        setPanning(false);
+      }
+
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", handleUp);
+      window.addEventListener(
+        "pointercancel",
+        handleUp
+      );
+
+      return;
+    }
+
+    if (event.button !== 0) return;
+
+    const frame = frameOrigin();
+    const start = {
+      x: (event.clientX - frame.left) / scale,
+      y: (event.clientY - frame.top) / scale
+    };
+
+    const addToSelection = event.shiftKey;
+    const initialSelection = selectedKeysRef.current;
+
+    setMarquee({
+      x: start.x,
+      y: start.y,
+      width: 0,
+      height: 0
+    });
+
+    function handleMove(moveEvent: PointerEvent) {
+      const current = {
+        x: (moveEvent.clientX - frame.left) / scale,
+        y: (moveEvent.clientY - frame.top) / scale
+      };
+
+      setMarquee({
+        x: Math.min(start.x, current.x),
+        y: Math.min(start.y, current.y),
+        width: Math.abs(current.x - start.x),
+        height: Math.abs(current.y - start.y)
+      });
+    }
+
+    function handleUp(moveEvent: PointerEvent) {
+      window.removeEventListener(
+        "pointermove",
+        handleMove
+      );
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener(
+        "pointercancel",
+        handleUp
+      );
+
+      setMarquee(null);
+
+      const current = {
+        x: (moveEvent.clientX - frame.left) / scale,
+        y: (moveEvent.clientY - frame.top) / scale
+      };
+
+      const rect = {
+        x: Math.min(start.x, current.x),
+        y: Math.min(start.y, current.y),
+        width: Math.abs(current.x - start.x),
+        height: Math.abs(current.y - start.y)
+      };
+
+      if (rect.width < 3 && rect.height < 3) {
+        if (!addToSelection) onSelect([]);
+        return;
+      }
+
+      const hits: string[] = [];
+
+      for (const component of componentsRef.current) {
+        if (!component.visible) continue;
+
+        const box = measureBox(component);
+
+        if (box && intersects(rect, box)) {
+          hits.push(component.key);
+        }
+      }
+
+      onSelect(
+        addToSelection
+          ? [...new Set([...initialSelection, ...hits])]
+          : hits
+      );
+    }
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+  }
+
+  function updateText(value: string) {
+    const key = editingTextRef.current;
+
+    if (!key) return;
+
+    setTextDraft(value);
+
+    const next = componentsRef.current.map(
+      (component) =>
+        component.key === key
+          ? withEditableText(component, value)
+          : component
+    );
+
+    commit(next, !textRecordedRef.current);
+    textRecordedRef.current = true;
+  }
+
+  function finishTextEditing() {
+    onEditingText(null);
+  }
+
+  function addChildToForm(
+    formKey: string,
+    itemId: string
+  ) {
+    const current = componentsRef.current;
+    const form = current.find(
+      (component) => component.key === formKey
+    );
+
+    if (!form) return;
+
+    const created = createPaletteComponent(
+      itemId,
+      current,
+      formKey
+    );
+
+    if (!created) return;
+
+    const auto = formAutoLayout(form);
+    let placed = created;
+
+    if (!auto) {
+      const siblings = current.filter(
+        (component) => component.parent === formKey
+      );
+
+      const base = defaultLayoutFor(
+        created.type,
+        form.padding,
+        form.padding + siblings.length * 78
+      );
+
+      const width = Math.max(
+        80,
+        (form.layout?.width ?? 360) -
+          form.padding * 2
+      );
+
+      placed = withLayout(created, {
+        ...base,
+        width,
+        x: siblings.length === 0 ? form.padding : base.x
+      });
+    }
+
+    commit([...current, placed], true);
+    onSelect([placed.key]);
+    onEditingText(null);
+  }
+
+  function renderLevel(parent: string | null): ReactNode {
+    return components
+      .filter((component) => component.parent === parent)
+      .map((component) => renderNode(component));
+  }
+
+  function renderNode(component: ComponentDefinition) {
+    const acceptsChildren =
+      registry[component.type].acceptsChildren;
+
+    const children = acceptsChildren
+      ? renderLevel(component.key)
+      : null;
+
+    const registered = renderRegistered(
+      component,
+      context,
+      children
+    );
+
+    const styled = (
+      <StyledContent component={component} editing>
+        {registered}
+      </StyledContent>
+    );
+
+    const legacyPositioned =
+      isPositionable(component) &&
+      !component.layout &&
+      Boolean(component.position);
+
+    const content = legacyPositioned ? (
+      <PositionableContent
+        component={component}
+        editing={false}
+        selected={false}
+      >
+        {styled}
+      </PositionableContent>
+    ) : (
+      styled
+    );
+
+    const parentComponent = component.parent
+      ? components.find(
+          (item) => item.key === component.parent
+        )
+      : undefined;
+
+    const parentAuto = formAutoLayout(parentComponent);
+
+    const isFormNode = component.type === "form";
+    const formHighlight =
+      isFormNode &&
+      (dropFormKey === component.key ||
+        dragFormTarget === component.key);
+
+    const layout = parentAuto ? undefined : component.layout;
+    const isEditingText =
+      editingTextKey === component.key &&
+      isTextEditable(component);
+
+    const style: CSSProperties = layout
+      ? {
+          ...componentLayoutStyle(layout),
+          padding: component.padding,
+          margin: 0,
+          visibility: component.visible
+            ? undefined
+            : "hidden",
+          touchAction: "none"
+        }
+      : {
+          margin: component.margin,
+          padding: component.padding,
+          minWidth: 0,
+          position: "relative",
+          visibility: component.visible
+            ? undefined
+            : "hidden",
+          touchAction: "none"
+        };
+
+    return (
+      <div
+        key={component.key}
+        ref={(element) => {
+          if (element) {
+            nodeElements.current.set(
+              component.key,
+              element
+            );
+          } else {
+            nodeElements.current.delete(component.key);
+          }
+        }}
+        data-node-key={component.key}
+        data-form-node={isFormNode ? component.key : undefined}
+        data-testid={`component-${component.id}`}
+        className={[
+          "zyntax-canvas-node",
+          layout ? "zyntax-canvas-layout" : "",
+          formHighlight ? "zyntax-form-drop-active" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={style}
+        onPointerDown={(event) =>
+          handleNodePointerDown(event, component)
+        }
+        onDoubleClick={(event) =>
+          handleDoubleClick(event, component)
+        }
+        onPointerEnter={(event) => {
+          if (toolRef.current !== "select") return;
+
+          event.stopPropagation();
+          setHoverKey(component.key);
+        }}
+        onPointerLeave={(event) => {
+          event.stopPropagation();
+
+          setHoverKey((current) =>
+            current === component.key ? null : current
+          );
+        }}
+        onContextMenu={(event) => {
+          if (!onContextMenu) return;
+
+          event.preventDefault();
+          event.stopPropagation();
+
+          if (!selectedKeysRef.current.includes(component.key)) {
+            onSelect([component.key]);
+          }
+
+          onContextMenu({
+            clientX: event.clientX,
+            clientY: event.clientY,
+            key: component.key
+          });
+        }}
+      >
+        <div
+          data-visual-root
+          className={
+            layout || parentAuto
+              ? "zyntax-node-fill"
+              : undefined
+          }
+          style={{ position: "relative" }}
+        >
+          {content}
+
+          {formHighlight && (
+            <div className="zyntax-form-indicator">
+              Drop an input here
+            </div>
+          )}
+        </div>
+
+        {isEditingText && (
+          <div
+            className="zyntax-inline-edit"
+            onPointerDown={(event) =>
+              event.stopPropagation()
+            }
+            onDoubleClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            {component.type === "heading" ||
+            component.type === "text" ? (
+              <textarea
+                autoFocus
+                aria-label="Edit text"
+                className="zyntax-inline-field"
+                style={{
+                  fontSize:
+                    component.design?.fontSize ??
+                    component.size
+                }}
+                value={textDraft}
+                onFocus={(event) => {
+                  textRecordedRef.current = false;
+                  event.currentTarget.select();
+                }}
+                onChange={(event) =>
+                  updateText(event.target.value)
+                }
+                onBlur={finishTextEditing}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Escape" ||
+                    (event.key === "Enter" &&
+                      (event.ctrlKey || event.metaKey))
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            ) : (
+              <input
+                autoFocus
+                aria-label="Edit label"
+                className="zyntax-inline-field"
+                value={textDraft}
+                onFocus={(event) => {
+                  textRecordedRef.current = false;
+                  event.currentTarget.select();
+                }}
+                onChange={(event) =>
+                  updateText(event.target.value)
+                }
+                onBlur={finishTextEditing}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Escape" ||
+                    event.key === "Enter"
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const cursor =
+    panning
+      ? "grabbing"
+      : tool === "hand" || spacePressed
+        ? "grab"
+        : "default";
+
+  const stageWidth =
+    canvas.width * scale + STAGE_MARGIN * 2;
+  const stageHeight =
+    canvas.height * scale + STAGE_MARGIN * 2;
+
+  return (
+    <div
+      ref={(element) => {
+        scrollRef.current = element;
+        setNodeRef(element);
+      }}
+      data-testid="canvas"
+      className={[
+        "relative min-h-0 flex-1 overflow-auto bg-slate-200",
+        isOver ? "zyntax-canvas-drop" : ""
+      ].join(" ")}
+      style={{
+        cursor,
+        userSelect: panning ? "none" : undefined,
+        backgroundImage:
+          "radial-gradient(#cbd5e1 1px, transparent 1px)",
+        backgroundSize: "20px 20px"
+      }}
+      onPointerDown={handleBackgroundPointerDown}
+      onContextMenu={(event) => {
+        if (!onContextMenu) return;
+
+        event.preventDefault();
+        onContextMenu({
+          clientX: event.clientX,
+          clientY: event.clientY,
+          key: null
+        });
+      }}
+    >
+      <div
+        className="relative"
+        style={{
+          width: stageWidth,
+          height: stageHeight
+        }}
+      >
+        <div
+          ref={frameRef}
+          data-canvas-frame
+          className="zyntax-canvas-frame absolute bg-white shadow-md"
+          style={{
+            left: STAGE_MARGIN,
+            top: STAGE_MARGIN,
+            width: canvas.width,
+            height: canvas.height,
+            transform: `scale(${scale})`,
+            transformOrigin: "top left"
+          }}
+        >
+          {renderLevel(null)}
+
+          {guides.vertical.map((value, index) => (
+            <div
+              key={`v-${value}-${index}`}
+              data-testid="vertical-alignment-guide"
+              className="zyntax-snap-guide zyntax-snap-guide-v"
+              style={{ left: value }}
+            />
+          ))}
+
+          {guides.horizontal.map((value, index) => (
+            <div
+              key={`h-${value}-${index}`}
+              data-testid="horizontal-alignment-guide"
+              className="zyntax-snap-guide zyntax-snap-guide-h"
+              style={{ top: value }}
+            />
+          ))}
+
+          {hover &&
+            !selectedKeys.includes(hover.key) && (
+              <div
+                className="zyntax-hover-box"
+                style={{
+                  left: hover.box.x,
+                  top: hover.box.y,
+                  width: hover.box.width,
+                  height: hover.box.height
+                }}
+              />
+            )}
+
+          {selectedKeys.map((key) => {
+            const box = selectionBoxes[key];
+
+            if (!box) return null;
+
+            const single = selectedKeys.length === 1;
+
+            const component = components.find(
+              (item) => item.key === key
+            );
+
+            const locked = Boolean(
+              component?.layout?.locked
+            );
+
+            return (
+              <div
+                key={`selection-${key}`}
+                data-testid="selection-box"
+                className="zyntax-selection-box"
+                style={{
+                  left: box.x,
+                  top: box.y,
+                  width: box.width,
+                  height: box.height
+                }}
+              >
+                {single && (
+                  <span className="zyntax-size-label">
+                    {Math.round(box.width)} ×{" "}
+                    {Math.round(box.height)}
+                  </span>
+                )}
+
+                {single &&
+                  !locked &&
+                  !formAutoLayout(
+                    components.find(
+                      (item) =>
+                        item.key ===
+                        component?.parent
+                    )
+                  ) &&
+                  resizeDirections.map((direction) => (
+                    <span
+                      key={direction}
+                      data-testid={`resize-${direction}`}
+                      className={`zyntax-resize-handle zyntax-resize-${direction}`}
+                      onPointerDown={(event) =>
+                        beginResize(
+                          event,
+                          direction,
+                          key
+                        )
+                      }
+                    />
+                  ))}
+              </div>
+            );
+          })}
+
+          {selectedForm &&
+            selectionBoxes[selectedForm.key] && (
+              <div
+                className="zyntax-form-quick"
+                style={{
+                  left: selectionBoxes[selectedForm.key].x,
+                  top: Math.max(
+                    4,
+                    selectionBoxes[selectedForm.key].y - 42
+                  )
+                }}
+                onPointerDown={(event) =>
+                  event.stopPropagation()
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFieldMenuOpen((value) => !value)
+                  }
+                >
+                  + Add field
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    addChildToForm(
+                      selectedForm.key,
+                      "button"
+                    );
+                    setFieldMenuOpen(false);
+                  }}
+                >
+                  + Add button
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    addChildToForm(
+                      selectedForm.key,
+                      "text"
+                    );
+                    setFieldMenuOpen(false);
+                  }}
+                >
+                  + Add content
+                </button>
+
+                {fieldMenuOpen && (
+                  <div className="zyntax-form-field-menu">
+                    <input
+                      autoFocus
+                      className="field px-2 py-1 text-xs"
+                      placeholder="Search inputs..."
+                      value={fieldSearch}
+                      onChange={(event) =>
+                        setFieldSearch(event.target.value)
+                      }
+                    />
+
+                    <div className="max-h-56 overflow-y-auto">
+                      {quickFieldItems
+                        .filter((item) =>
+                          item.label
+                            .toLowerCase()
+                            .includes(
+                              fieldSearch.toLowerCase()
+                            )
+                        )
+                        .map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`form-add-${item.id}`}
+                            onClick={() => {
+                              addChildToForm(
+                                selectedForm.key,
+                                item.id
+                              );
+                              setFieldMenuOpen(false);
+                            }}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+
+                      {quickFieldItems.filter((item) =>
+                        item.label
+                          .toLowerCase()
+                          .includes(
+                            fieldSearch.toLowerCase()
+                          )
+                      ).length === 0 && (
+                        <p className="px-2 py-1 text-[11px] text-slate-400">
+                          No matching inputs.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {marquee && (
+            <div
+              className="zyntax-marquee"
+              style={{
+                left: marquee.x,
+                top: marquee.y,
+                width: marquee.width,
+                height: marquee.height
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
