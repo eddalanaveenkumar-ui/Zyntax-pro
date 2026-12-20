@@ -103,30 +103,45 @@ export const registry: Registry = {
     create: (key, id, parent) => ({
       ...base(key, id, parent),
       type: "container",
+      tag: "div",
+      layoutMode: "column",
+      columns: 3,
+      rows: 1,
+      columnGap: 16,
+      rowGap: 16,
+      minimumItemWidth: 240,
+      responsiveGrid: true,
       padding: 16,
       direction: "column",
       gap: 12
     }),
 
-    render: (component, context, children) => (
-      <div
-        className={
-          context.editing
-            ? "min-h-16 rounded-lg border border-dashed border-slate-300"
-            : ""
-        }
-        style={{
-          position: "relative",
-          display: "flex",
-          flexDirection: component.direction,
-          gap: component.gap,
-          flexWrap: "wrap",
-          minWidth: 0
-        }}
-      >
-        {children}
-      </div>
-    )
+    render: (component, context, children) => {
+      const Tag = component.tag ?? "div";
+      const mode = component.layoutMode ?? component.direction;
+      const grid = mode === "grid";
+      const responsive = Boolean(context.components?.some((item) => item.key === component.key && item.type === "container"));
+      return (
+        <Tag
+          className={context.editing ? "min-h-16 rounded-lg border border-dashed border-slate-300" : ""}
+          style={{
+            position: "relative",
+            display: grid ? "grid" : mode === "inline" ? "inline-flex" : mode === "block" || mode === "free" ? "block" : "flex",
+            flexDirection: mode === "row" ? "row" : "column",
+            flexWrap: mode === "row" ? "wrap" : undefined,
+            gridTemplateColumns: grid ? (component.responsiveGrid ? `repeat(auto-fit, minmax(min(100%, ${component.minimumItemWidth ?? 240}px), 1fr))` : `repeat(${component.columns ?? 3}, minmax(0, 1fr))`) : undefined,
+            gridTemplateRows: grid && component.rows ? `repeat(${component.rows}, auto)` : undefined,
+            columnGap: component.columnGap ?? component.gap,
+            rowGap: component.rowGap ?? component.gap,
+            gap: grid ? undefined : component.gap,
+            padding: component.padding,
+            boxSizing: "border-box",
+            minWidth: 0,
+            width: context.editing || responsive ? "100%" : undefined
+          }}
+        >{children}</Tag>
+      );
+    }
   },
 
   heading: {

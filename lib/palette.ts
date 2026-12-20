@@ -45,7 +45,17 @@ export const paletteGroups: PaletteGroup[] = [
   {
     title: "Basic",
     items: [
-      { id: "container", type: "container", label: "Container" },
+      { id: "container", type: "container", label: "Div", create: variant("container", { tag: "div" }) },
+      { id: "section", type: "container", label: "Section", create: variant("container", { tag: "section" }) },
+      { id: "header", type: "container", label: "Header", create: variant("container", { tag: "header" }) },
+      { id: "footer", type: "container", label: "Footer", create: variant("container", { tag: "footer" }) },
+      { id: "main", type: "container", label: "Main", create: variant("container", { tag: "main" }) },
+      { id: "article", type: "container", label: "Article", create: variant("container", { tag: "article" }) },
+      { id: "aside", type: "container", label: "Aside", create: variant("container", { tag: "aside" }) },
+      { id: "navigation", type: "container", label: "Navigation", create: variant("container", { tag: "nav" }) },
+      { id: "grid", type: "container", label: "Grid", create: variant("container", { layoutMode: "grid", tag: "div" }) },
+      { id: "flex-row", type: "container", label: "Flex row", create: variant("container", { layoutMode: "row", direction: "row", tag: "div" }) },
+      { id: "flex-column", type: "container", label: "Flex column", create: variant("container", { layoutMode: "column", direction: "column", tag: "div" }) },
       { id: "heading", type: "heading", label: "Heading" },
       { id: "text", type: "text", label: "Text" },
       {
