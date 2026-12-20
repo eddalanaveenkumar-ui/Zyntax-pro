@@ -25,6 +25,9 @@ export interface RenderContext {
     component: ComponentDefinition,
     property: string
   ) => unknown;
+  updateComponent?: (component: ComponentDefinition) => void;
+  selectedKeys?: string[];
+  selectComponent?: (key: string) => void;
 }
 
 export function boundValue(
@@ -276,6 +279,7 @@ export const registry: Registry = {
         allComponents={context.components ?? [component]}
         editing={context.editing}
         submitLabel={context.text(component.submitLabel)}
+        editorContext={context}
       >
         {children}
       </FormControl>

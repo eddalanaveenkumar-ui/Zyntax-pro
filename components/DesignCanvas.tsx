@@ -397,7 +397,15 @@ export default function DesignCanvas({
   const context: RenderContext = {
     editing: true,
     text: (value) => value,
-    run: () => {}
+    run: () => {},
+    selectedKeys,
+    selectComponent: (key) => onSelect([key]),
+    updateComponent: (updated) => {
+      const next = componentsRef.current.map((item) =>
+        item.key === updated.key ? updated : item
+      );
+      commit(next, true);
+    }
   };
 
   function commit(
