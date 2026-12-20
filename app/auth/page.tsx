@@ -1,13 +1,12 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 export default function AuthPage() {
   const router = useRouter();
-  const params = useSearchParams();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,12 +26,12 @@ export default function AuthPage() {
           setNotice("Account created. Check your email to confirm your address, then sign in.");
           setMode("login");
         } else {
-          router.replace(params.get("next") || "/editor"); router.refresh();
+          router.replace(new URLSearchParams(window.location.search).get("next") || "/editor"); router.refresh();
         }
       } else {
         const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
-        router.replace(params.get("next") || "/editor"); router.refresh();
+        router.replace(new URLSearchParams(window.location.search).get("next") || "/editor"); router.refresh();
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Authentication failed.");
