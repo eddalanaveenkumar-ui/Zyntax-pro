@@ -6,6 +6,8 @@ import {
 } from "react";
 
 import Renderer from "@/components/Renderer";
+import ResponsivePage from "@/components/runtime/ResponsivePage";
+import { DEFAULT_PAGE_LAYOUT } from "@/lib/layout/responsive-layout";
 
 import {
   DefinitionSchema,
@@ -425,18 +427,23 @@ function ApplicationRuntime({
         ) : (
           <RuntimeContext.Provider value={runtimeValue}>
             {pageUsesCanvas(page) ? (
-              <div
-                className="relative mx-auto overflow-hidden bg-white shadow-sm"
-                style={{
-                  width: pageCanvas(page).width,
-                  height: pageCanvas(page).height
+              <ResponsivePage
+                settings={{
+                  ...DEFAULT_PAGE_LAYOUT,
+                  ...page.layoutSettings,
+                  waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false,
+                  scrolling: page.layoutSettings?.scrolling ?? page.scrolling ?? false,
+                  sheetHeight: page.layoutSettings?.sheetHeight ?? page.sheetHeight ?? pageCanvas(page).height
                 }}
+                deviceWidth={pageCanvas(page).width}
+                deviceHeight={pageCanvas(page).height}
+                autoGrow={page.autoGrow ?? true}
               >
-                <Renderer components={page.components} />
-              </div>
+                <Renderer components={page.components} waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false} />
+              </ResponsivePage>
             ) : (
               <div className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm">
-                <Renderer components={page.components} />
+                <Renderer components={page.components} waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false} />
               </div>
             )}
           </RuntimeContext.Provider>

@@ -25,6 +25,7 @@ import {
   renderRegistered,
   type RenderContext
 } from "@/lib/registry";
+import { getDefaultLayout, getElementStyle, type LayoutMode } from "@/lib/layout/responsive-layout";
 
 import {
   buildResolveContext,
@@ -35,6 +36,7 @@ import {
 
 interface RendererProps {
   components: ComponentDefinition[];
+  waterFlow?: boolean;
   text?: (value: string) => string;
   run?: (workflow: Workflow) => void;
 }
@@ -49,13 +51,15 @@ function isAutoLayoutParent(
     (component) => component.key === parentKey
   );
 
-  if (!parent || parent.type !== "form") return false;
-
-  return (
-    parent.formLayout === "vertical" ||
-    parent.formLayout === "horizontal" ||
-    parent.formLayout === "grid"
-  );
+  if (!parent) return false;
+  if (parent.type === "form") {
+    return parent.formLayout === "vertical" || parent.formLayout === "horizontal" || parent.formLayout === "grid";
+  }
+  if (parent.type === "container") {
+    const mode = parent.responsiveLayout?.mode ?? parent.layoutMode ?? parent.direction;
+    return mode !== "free";
+  }
+  return false;
 }
 
 function ClickableNode({
@@ -116,12 +120,14 @@ function ConditionalNode({
 function BoundContent({
   component,
   components,
+  waterFlow,
   overrideText,
   overrideRun,
   children
 }: {
   component: ComponentDefinition;
   components: ComponentDefinition[];
+  waterFlow: boolean;
   overrideText?: (value: string) => string;
   overrideRun?: (workflow: Workflow) => void;
   children: ReactNode;
@@ -130,6 +136,7 @@ function BoundContent({
 
   const context: RenderContext = {
     editing: false,
+    waterFlow,
     components,
     text: (value) =>
       overrideText
@@ -291,6 +298,7 @@ function RepeatBlock({
  */
 export default function Renderer({
   components,
+  waterFlow = false,
   text,
   run
 }: RendererProps) {
@@ -302,6 +310,7 @@ export default function Renderer({
       <BoundContent
         component={component}
         components={components}
+        waterFlow={waterFlow}
         overrideText={text}
         overrideRun={run}
       >
@@ -361,10 +370,15 @@ export default function Renderer({
   }
 
   function renderLevel(parent: string | null): ReactNode {
-    const parentAuto = isAutoLayoutParent(
-      components,
-      parent
-    );
+    const parentComponent = parent ? components.find((item) => item.key === parent) : undefined;
+    const parentMode: LayoutMode = parent === null
+      ? (waterFlow ? "column" : "free")
+      : parentComponent?.type === "form"
+        ? (parentComponent.formLayout === "horizontal" ? "row" : parentComponent.formLayout === "grid" ? "grid" : parentComponent.formLayout === "free" ? "free" : "column")
+        : parentComponent?.type === "container"
+          ? (parentComponent.responsiveLayout?.mode ?? (parentComponent.layoutMode === "row" || parentComponent.layoutMode === "grid" || parentComponent.layoutMode === "free" || parentComponent.layoutMode === "block" ? parentComponent.layoutMode : parentComponent.direction))
+          : "free";
+    const parentAuto = parent === null ? waterFlow : isAutoLayoutParent(components, parent);
 
     const items = components.filter(
       (component) => component.parent === parent
@@ -380,8 +394,9 @@ export default function Renderer({
         ? renderLevel(component.key)
         : null;
 
+      const defaultChildLayout = { ...getDefaultLayout(component.type), widthMode: "fill" as const };
       const layoutStyle = parentAuto
-        ? undefined
+        ? getElementStyle(component.responsiveLayout ?? defaultChildLayout, parentMode, waterFlow)
         : componentLayoutStyle(component.layout);
 
       return (

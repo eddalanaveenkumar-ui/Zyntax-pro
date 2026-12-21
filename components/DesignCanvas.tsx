@@ -17,6 +17,7 @@ import { useDroppable } from "@dnd-kit/core";
 
 import PositionableContent from "./PositionableContent";
 import StyledContent from "./StyledContent";
+import ContainerDropZone from "./layout/ContainerDropZone";
 
 import {
   componentLayoutStyle,
@@ -95,13 +96,27 @@ const quickFieldItems = paletteGroups.flatMap((group) =>
 function formAutoLayout(
   component: ComponentDefinition | undefined
 ): boolean {
-  return Boolean(
-    component &&
-      component.type === "form" &&
-      (component.formLayout === "vertical" ||
-        component.formLayout === "horizontal" ||
-        component.formLayout === "grid")
-  );
+  if (!component) return false;
+  if (component.type === "form") {
+    return component.formLayout === "vertical" || component.formLayout === "horizontal" || component.formLayout === "grid";
+  }
+  if (component.type === "container") {
+    const mode = component.responsiveLayout?.mode ?? component.layoutMode ?? component.direction;
+    return mode === "row" || mode === "column" || mode === "grid";
+  }
+  return false;
+}
+
+function componentDepth(components: ComponentDefinition[], component: ComponentDefinition): number {
+  let depth = 0;
+  let parentKey = component.parent;
+  const seen = new Set<string>();
+  while (parentKey && !seen.has(parentKey)) {
+    seen.add(parentKey);
+    depth++;
+    parentKey = components.find((item) => item.key === parentKey)?.parent ?? null;
+  }
+  return depth;
 }
 
 function formKeyAtPoint(
@@ -385,7 +400,7 @@ export default function DesignCanvas({
 
   const { setNodeRef, isOver } = useDroppable({
     id: "canvas",
-    data: { parent: null }
+    data: { kind: "canvas", parent: null, componentKey: null, depth: -1 }
   });
 
   componentsRef.current = components;
@@ -600,10 +615,9 @@ export default function DesignCanvas({
       container.scrollLeft =
         (container.scrollWidth - container.clientWidth) /
         2;
-      container.scrollTop =
-        (container.scrollHeight -
-          container.clientHeight) /
-        2;
+      container.scrollTop = pageScrollEnabled
+        ? 0
+        : (container.scrollHeight - container.clientHeight) / 2;
       return;
     }
 
@@ -642,10 +656,9 @@ export default function DesignCanvas({
       container.scrollLeft =
         (container.scrollWidth - container.clientWidth) /
         2;
-      container.scrollTop =
-        (container.scrollHeight -
-          container.clientHeight) /
-        2;
+      container.scrollTop = pageScrollEnabled
+        ? 0
+        : (container.scrollHeight - container.clientHeight) / 2;
 
       return;
     }
@@ -1784,7 +1797,9 @@ export default function DesignCanvas({
         )
       : undefined;
 
-    const parentAuto = formAutoLayout(parentComponent);
+    const parentAuto = component.parent
+      ? formAutoLayout(parentComponent)
+      : (page.layoutSettings?.waterFlow ?? page.waterFlow ?? false);
 
     const isFormNode = component.type === "form";
     const formHighlight =
@@ -1833,6 +1848,8 @@ export default function DesignCanvas({
         }}
         data-node-key={component.key}
         data-form-node={isFormNode ? component.key : undefined}
+        data-container-key={acceptsChildren ? component.key : undefined}
+        data-drop-container={acceptsChildren ? "true" : undefined}
         data-testid={`component-${component.id}`}
         className={[
           "zyntax-canvas-node",
@@ -1887,7 +1904,17 @@ export default function DesignCanvas({
           }
           style={{ position: "relative" }}
         >
-          {content}
+          {acceptsChildren ? (
+            <ContainerDropZone
+              componentKey={component.key}
+              componentType={component.type}
+              depth={componentDepth(components, component)}
+              empty={!components.some((item) => item.parent === component.key)}
+              style={{ width: "100%", minHeight: component.type === "form" ? 120 : 80 }}
+            >
+              {content}
+            </ContainerDropZone>
+          ) : content}
 
           {formHighlight && (
             <div className="zyntax-form-indicator">
@@ -1975,10 +2002,18 @@ export default function DesignCanvas({
         ? "grab"
         : "default";
 
-  const stageWidth =
-    canvas.width * scale + STAGE_MARGIN * 2;
-  const stageHeight =
-    canvas.height * scale + STAGE_MARGIN * 2;
+  const pageScrollEnabled = page.layoutSettings?.scrolling ?? page.scrolling ?? false;
+  const pageSheetHeight = page.layoutSettings?.sheetHeight ?? page.sheetHeight ?? canvas.height;
+  const positionedContentHeight = page.components.reduce((max, component) => {
+    if (component.parent || !component.layout) return max;
+    return Math.max(max, component.layout.y + component.layout.height + component.margin);
+  }, canvas.height);
+  const autoGrowHeight = page.autoGrow === false ? pageSheetHeight : Math.max(pageSheetHeight, positionedContentHeight);
+  const designHeight = pageScrollEnabled ? Math.max(canvas.height, autoGrowHeight) : canvas.height;
+  const showViewportGuides = page.layoutSettings?.showViewportGuides ?? pageScrollEnabled;
+  const viewportCount = Math.ceil(designHeight / canvas.height);
+  const stageWidth = canvas.width * scale + STAGE_MARGIN * 2;
+  const stageHeight = designHeight * scale + STAGE_MARGIN * 2;
 
   return (
     <div
@@ -2025,12 +2060,20 @@ export default function DesignCanvas({
             left: STAGE_MARGIN,
             top: STAGE_MARGIN,
             width: canvas.width,
-            height: canvas.height,
+            height: designHeight,
+            overflow: pageScrollEnabled ? "visible" : "hidden",
             transform: `scale(${scale})`,
             transformOrigin: "top left"
           }}
         >
           {renderLevel(null)}
+
+          {pageScrollEnabled && showViewportGuides && Array.from({ length: viewportCount }, (_, index) => (
+            <div key={`viewport-${index}`} aria-hidden="true" className="pointer-events-none absolute left-0 right-0 z-[100000] border border-dashed border-indigo-400/70" style={{ top: index * canvas.height, height: Math.min(canvas.height, designHeight - index * canvas.height) }}>
+              <span className="absolute left-1 top-1 rounded bg-indigo-50/95 px-2 py-1 text-[10px] font-medium text-indigo-700">{index === 0 ? "Device viewport" : `Screen ${index + 1}`} · {canvas.width} × {Math.min(canvas.height, designHeight - index * canvas.height)}px{designHeight - index * canvas.height < canvas.height ? " · Partial" : ""}</span>
+            </div>
+          ))}
+          {pageScrollEnabled && showViewportGuides && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 z-[100001] border-t-2 border-dashed border-violet-500" style={{ top: canvas.height }}><span className="absolute right-2 top-1 rounded bg-violet-100 px-2 py-1 text-[10px] text-violet-700">End of first screen · {canvas.height}px</span></div>}
 
           {guides.vertical.map((value, index) => (
             <div

@@ -10,7 +10,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "test": "vitest run tests/model.test.ts tests/runtime.test.ts tests/git-settings.test.ts tests/alignment.test.ts tests/design.test.ts tests/layout.test.ts tests/frontend.test.ts",
+    "test": "vitest run tests/model.test.ts tests/runtime.test.ts tests/git-settings.test.ts tests/alignment.test.ts tests/design.test.ts tests/layout.test.ts tests/frontend.test.ts tests/responsive-layout.test.ts",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm test"
   },

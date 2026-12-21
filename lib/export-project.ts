@@ -97,6 +97,9 @@ export async function generateProjectFiles(
     readSource("lib/app-runtime.tsx")
   ]);
 
+  const responsiveLayout = await readSource("lib/layout/responsive-layout.ts");
+  const responsivePage = await readSource("components/runtime/ResponsivePage.tsx");
+
   const packageDefinition = {
     name: `zyntax-${slug}`,
     version: "1.0.0",
@@ -243,6 +246,8 @@ dist
 
     "src/components/Renderer.tsx": renderer,
 
+    "src/components/runtime/ResponsivePage.tsx": responsivePage,
+
     "src/components/PositionableContent.tsx":
       positionableContent,
 
@@ -273,6 +278,8 @@ dist
       '/// <reference types="vite/client" />\n',
 
     "src/lib/model.ts": model,
+
+    "src/lib/layout/responsive-layout.ts": responsiveLayout,
 
     "src/lib/registry.tsx": registry,
 

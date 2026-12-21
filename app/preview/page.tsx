@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 
 import Renderer from "@/components/Renderer";
+import ResponsivePage from "@/components/runtime/ResponsivePage";
+import { DEFAULT_PAGE_LAYOUT } from "@/lib/layout/responsive-layout";
 
 import {
   errorMessage,
@@ -230,24 +232,28 @@ function PreviewApp({
                 {page.name} is empty.
               </div>
             ) : pageUsesCanvas(page) ? (
-              <div
-                className="relative mx-auto overflow-hidden bg-white shadow-sm"
-                style={{
-                  width: page.waterFlow ? "100%" : pageCanvas(page).width,
-                  maxWidth: page.waterFlow ? pageCanvas(page).width : undefined,
-                  height: page.scrolling ? (page.autoGrow ? "auto" : page.sheetHeight ?? pageCanvas(page).height) : pageCanvas(page).height,
-                  minHeight: page.scrolling ? pageCanvas(page).height : undefined,
-                  overflow: page.scrolling ? "visible" : "hidden"
+              <ResponsivePage
+                settings={{
+                  ...DEFAULT_PAGE_LAYOUT,
+                  ...page.layoutSettings,
+                  waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false,
+                  scrolling: page.layoutSettings?.scrolling ?? page.scrolling ?? false,
+                  sheetHeight: page.layoutSettings?.sheetHeight ?? page.sheetHeight ?? pageCanvas(page).height,
                 }}
+                deviceWidth={pageCanvas(page).width}
+                deviceHeight={pageCanvas(page).height}
+                autoGrow={page.autoGrow ?? true}
               >
                 <Renderer
                   components={page.components}
+                  waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false}
                 />
-              </div>
+              </ResponsivePage>
             ) : (
               <div className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm">
                 <Renderer
                   components={page.components}
+                  waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false}
                 />
               </div>
             )}

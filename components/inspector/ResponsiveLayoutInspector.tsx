@@ -1,0 +1,22 @@
+"use client";
+
+import type { ResponsiveLayout } from "@/lib/model";
+
+export default function ResponsiveLayoutInspector({ value, isContainer, onChange }: {
+  value: ResponsiveLayout; isContainer: boolean; onChange: (next: ResponsiveLayout) => void;
+}) {
+  const patch = (next: Partial<ResponsiveLayout>) => onChange({ ...value, ...next });
+  return <section className="mt-4 space-y-3 rounded-xl border bg-white p-4">
+    <h3 className="text-sm font-semibold">Responsive layout</h3>
+    {isContainer && <label className="property">Layout type<select className="field" value={value.mode} onChange={(e) => patch({ mode: e.target.value as ResponsiveLayout["mode"] })}><option value="free">Free positioning</option><option value="row">Flex row</option><option value="column">Flex column</option><option value="grid">CSS Grid</option><option value="block">Block</option></select></label>}
+    <div className="grid grid-cols-2 gap-2"><label className="property">Width mode<select className="field" value={value.widthMode} onChange={(e) => patch({ widthMode: e.target.value as ResponsiveLayout["widthMode"] })}><option value="fill">Fill</option><option value="hug">Hug</option><option value="fixed">Fixed</option><option value="percentage">Percent</option></select></label><label className="property">Height mode<select className="field" value={value.heightMode} onChange={(e) => patch({ heightMode: e.target.value as ResponsiveLayout["heightMode"] })}><option value="hug">Hug</option><option value="fill">Fill</option><option value="fixed">Fixed</option><option value="percentage">Percent</option></select></label></div>
+    {(value.widthMode === "fixed" || value.widthMode === "percentage") && <label className="property">Width ({value.widthMode === "fixed" ? "px" : "%"})<input className="field" type="number" min={1} max={value.widthMode === "percentage" ? 100 : 100000} value={value.width} onChange={(e) => patch({ width: Number(e.target.value) })} /></label>}
+    {(value.heightMode === "fixed" || value.heightMode === "percentage") && <label className="property">Height ({value.heightMode === "fixed" ? "px" : "%"})<input className="field" type="number" min={1} max={value.heightMode === "percentage" ? 100 : 100000} value={value.height} onChange={(e) => patch({ height: Number(e.target.value) })} /></label>}
+    {isContainer && <>
+      <div className="grid grid-cols-2 gap-2"><label className="property">Gap<input className="field" type="number" min={0} max={1000} value={value.gap} onChange={(e) => patch({ gap: Number(e.target.value) })} /></label><label className="property">Padding<input className="field" type="number" min={0} max={1000} value={value.padding} onChange={(e) => patch({ padding: Number(e.target.value) })} /></label></div>
+      {value.mode === "grid" && <><label className="property">Columns<input className="field" type="number" min={1} max={24} value={value.columns} onChange={(e) => patch({ columns: Math.max(1, Math.min(24, Number(e.target.value))) })} /></label><label className="property">Responsive minimum column width (px)<input className="field" type="number" min={40} max={5000} value={value.minColumnWidth} onChange={(e) => patch({ minColumnWidth: Math.max(40, Number(e.target.value)) })} /></label><div className="grid gap-1 rounded border p-2" style={{ gridTemplateColumns: `repeat(${value.columns}, minmax(0, 1fr))` }}>{Array.from({ length: value.columns * 2 }, (_, i) => <div key={i} className="h-6 rounded border border-indigo-200 bg-indigo-50" />)}</div></>}
+      {value.mode === "row" && <label className="check"><input type="checkbox" checked={value.wrap} onChange={(e) => patch({ wrap: e.target.checked })} />Wrap row items</label>}
+      {value.mode !== "free" && <><label className="property">Align items<select className="field" value={value.alignItems} onChange={(e) => patch({ alignItems: e.target.value as ResponsiveLayout["alignItems"] })}><option value="start">Start</option><option value="center">Center</option><option value="end">End</option><option value="stretch">Stretch</option></select></label><label className="property">Justify content<select className="field" value={value.justifyContent} onChange={(e) => patch({ justifyContent: e.target.value as ResponsiveLayout["justifyContent"] })}>{["start", "center", "end", "space-between", "space-around", "space-evenly"].map((x) => <option key={x} value={x}>{x}</option>)}</select></label></>}
+    </>}
+  </section>;
+}
