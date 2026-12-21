@@ -35,7 +35,6 @@ export default function AuthPage() {
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/auth/confirmed`,
             data: {
               first_name: firstName.trim(),
               last_name: lastName.trim(),
@@ -46,10 +45,9 @@ export default function AuthPage() {
         });
         if (authError) throw authError;
         if (!data.session) {
-          setNotice("Account created. Check your email and open the confirmation link to verify your address.");
-        } else {
-          router.replace(new URLSearchParams(window.location.search).get("next") || "/editor"); router.refresh();
+          throw new Error("Account created without a sign-in session. Email confirmation may still be enabled in Supabase Auth settings.");
         }
+        router.replace(new URLSearchParams(window.location.search).get("next") || "/editor"); router.refresh();
       } else {
         const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
