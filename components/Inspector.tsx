@@ -467,30 +467,31 @@ export default function Inspector({
       {c.type === "container" && (
         <>
           <label className="property">
-            Layout
-
-            <select
-              className="field"
-              value={c.direction}
-              onChange={(event) =>
-                onChange({
-                  ...c,
-                  direction: event.target.value as
-                    | "column"
-                    | "row"
-                })
-              }
-            >
-              <option value="column">Vertical</option>
-              <option value="row">Horizontal</option>
+            HTML element
+            <select className="field" value={c.tag ?? "div"} onChange={(event) => onChange({ ...c, tag: event.target.value as NonNullable<typeof c.tag> })}>
+              <option value="div">Div</option><option value="section">Section</option><option value="header">Header</option><option value="footer">Footer</option><option value="main">Main</option><option value="article">Article</option><option value="aside">Aside</option><option value="nav">Navigation</option>
             </select>
           </label>
-
-          <NumericField
-            label="Gap"
-            value={c.gap}
-            onChange={(gap) => onChange({ ...c, gap })}
-          />
+          <label className="property">
+            Layout mode
+            <select className="field" value={c.layoutMode ?? c.direction} onChange={(event) => {
+              const layoutMode = event.target.value as NonNullable<typeof c.layoutMode>;
+              onChange({ ...c, layoutMode, direction: layoutMode === "row" ? "row" : "column" });
+            }}>
+              <option value="free">Free</option><option value="block">Block</option><option value="inline">Inline</option><option value="row">Flex row</option><option value="column">Flex column</option><option value="grid">CSS Grid</option>
+            </select>
+          </label>
+          {c.layoutMode === "grid" ? <>
+            <NumericField label="Columns" value={c.columns ?? 3} min={1} max={12} onChange={(columns) => onChange({ ...c, columns })} />
+            <NumericField label="Rows" value={c.rows ?? 1} min={1} max={12} onChange={(rows) => onChange({ ...c, rows })} />
+            <NumericField label="Column gap (px)" value={c.columnGap ?? c.gap} min={0} max={500} onChange={(columnGap) => onChange({ ...c, columnGap })} />
+            <NumericField label="Row gap (px)" value={c.rowGap ?? c.gap} min={0} max={500} onChange={(rowGap) => onChange({ ...c, rowGap })} />
+            <NumericField label="Minimum item width (px)" value={c.minimumItemWidth ?? 240} min={80} max={2000} onChange={(minimumItemWidth) => onChange({ ...c, minimumItemWidth })} />
+            <label className="check"><input type="checkbox" checked={c.responsiveGrid ?? true} onChange={(event) => onChange({ ...c, responsiveGrid: event.target.checked })} /> Automatically fit grid columns</label>
+          </> : <>
+            <NumericField label="Gap" value={c.gap} onChange={(gap) => onChange({ ...c, gap })} />
+            <label className="check"><input type="checkbox" checked={c.layoutMode === "row"} onChange={(event) => onChange({ ...c, layoutMode: event.target.checked ? "row" : "column", direction: event.target.checked ? "row" : "column" })} /> Wrap row items</label>
+          </>}
         </>
       )}
 

@@ -278,6 +278,10 @@ export default function Editor({
   const [tool, setTool] = useState<EditorTool>("select");
   const [zoom, setZoom] = useState(0.75);
   const [fitToken, setFitToken] = useState(0);
+  const [scrollSetupOpen, setScrollSetupOpen] = useState(false);
+  const [scrollHeightDraft, setScrollHeightDraft] = useState(2700);
+  const [scrollAutoGrowDraft, setScrollAutoGrowDraft] = useState(true);
+  const [scrollSmoothDraft, setScrollSmoothDraft] = useState(true);
 
   const [selectionBoxes, setSelectionBoxes] = useState<
     Record<string, Rect>
@@ -2624,7 +2628,14 @@ export default function Editor({
                     <input type="checkbox" checked={Boolean(page.waterFlow)} onChange={(event) => updatePage({ ...page, waterFlow: event.target.checked })} /> Water Flow
                   </label>
                   <label className="flex items-center gap-1" title="Allow this page to scroll vertically">
-                    <input type="checkbox" checked={Boolean(page.scrolling)} onChange={(event) => updatePage({ ...page, scrolling: event.target.checked })} /> Scroll
+                    <input type="checkbox" checked={Boolean(page.scrolling)} onChange={(event) => {
+                      if (event.target.checked) {
+                        setScrollHeightDraft(page.sheetHeight ?? Math.max(canvas.height * 3, 1800));
+                        setScrollAutoGrowDraft(page.autoGrow ?? true);
+                        setScrollSmoothDraft(page.smoothScrolling ?? true);
+                        setScrollSetupOpen(true);
+                      } else updatePage({ ...page, scrolling: false });
+                    }} /> Scroll
                   </label>
                   {page.scrolling && <label className="flex items-center gap-1">Height <input aria-label="Sheet height" type="number" min={240} max={20000} step={100} className="w-20 rounded border px-1" value={page.sheetHeight ?? canvas.height} onChange={(event) => updatePage({ ...page, sheetHeight: Math.max(240, Math.min(20000, Number(event.target.value) || canvas.height)) })} /> px</label>}
                   {selectedKeys.length > 0 && (
@@ -2776,6 +2787,19 @@ export default function Editor({
         )}
       </DragOverlay>
 
+      {scrollSetupOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setScrollSetupOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="scroll-setup-title" className="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-2xl">
+            <div><h2 id="scroll-setup-title" className="text-lg font-semibold text-slate-900">Enable page scrolling</h2><p className="mt-1 text-sm text-slate-500">Set a starting sheet height. You can change it later.</p></div>
+            <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Current canvas: {canvas.width} × {canvas.height}px</div>
+            <label className="property">Sheet height (px)<input className="field" type="number" min={240} max={20000} step={100} value={scrollHeightDraft} onChange={(event) => setScrollHeightDraft(Math.max(240, Math.min(20000, Number(event.target.value) || canvas.height)))} /></label>
+            <div className="flex flex-wrap gap-2">{[2, 3, 5].map((screens) => <button key={screens} type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(Math.min(20000, canvas.height * screens))}>{screens} screens</button>)}<button type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(canvas.height)}>Custom</button></div>
+            <label className="check"><input type="checkbox" checked={scrollAutoGrowDraft} onChange={(event) => setScrollAutoGrowDraft(event.target.checked)} /> Automatically grow with content</label>
+            <label className="check"><input type="checkbox" checked={scrollSmoothDraft} onChange={(event) => setScrollSmoothDraft(event.target.checked)} /> Smooth scrolling</label>
+            <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setScrollSetupOpen(false)}>Cancel</button><button type="button" className="btn-primary" onClick={() => { updatePage({ ...page, scrolling: true, sheetHeight: scrollHeightDraft, autoGrow: scrollAutoGrowDraft, smoothScrolling: scrollSmoothDraft }); setScrollSetupOpen(false); }}>Apply</button></div>
+          </section>
+        </div>
+      )}
       {contextMenu && (
         <div
           className="fixed min-w-44 rounded-lg border border-slate-200 bg-white py-1 text-xs text-slate-700 shadow-xl"
