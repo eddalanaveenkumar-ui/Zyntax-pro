@@ -7,6 +7,7 @@ import type {
 } from "./model";
 
 import { valueToString } from "./data";
+import { getContainerStyle, getDefaultLayout } from "./layout/responsive-layout";
 import { extraComponents } from "./extra-components";
 import {
   FieldControl,
@@ -16,6 +17,7 @@ import {
 
 export interface RenderContext {
   editing: boolean;
+  waterFlow?: boolean;
   text: (value: string) => string;
   run: (workflow: Workflow) => void;
 
@@ -118,27 +120,33 @@ export const registry: Registry = {
 
     render: (component, context, children) => {
       const Tag = component.tag ?? "div";
-      const mode = component.layoutMode ?? component.direction;
+      const legacyMode = component.layoutMode ?? component.direction;
+      const responsiveLayout = component.responsiveLayout;
+      const mode = responsiveLayout?.mode ?? legacyMode;
       const grid = mode === "grid";
-      const responsive = Boolean(context.components?.some((item) => item.key === component.key && item.type === "container"));
-      return (
-        <Tag
-          className={context.editing ? "min-h-16 rounded-lg border border-dashed border-slate-300" : ""}
-          style={{
-            position: "relative",
+      const waterFlow = context.waterFlow ?? false;
+      const layoutStyle = responsiveLayout
+        ? getContainerStyle(responsiveLayout, waterFlow)
+        : {
+            position: "relative" as const,
             display: grid ? "grid" : mode === "inline" ? "inline-flex" : mode === "block" || mode === "free" ? "block" : "flex",
-            flexDirection: mode === "row" ? "row" : "column",
-            flexWrap: mode === "row" ? "wrap" : undefined,
-            gridTemplateColumns: grid ? (component.responsiveGrid ? `repeat(auto-fit, minmax(min(100%, ${component.minimumItemWidth ?? 240}px), 1fr))` : `repeat(${component.columns ?? 3}, minmax(0, 1fr))`) : undefined,
+            flexDirection: mode === "row" ? "row" as const : "column" as const,
+            flexWrap: mode === "row" ? "wrap" as const : undefined,
+            gridTemplateColumns: grid ? (waterFlow && component.responsiveGrid ? `repeat(auto-fit, minmax(min(100%, ${component.minimumItemWidth ?? 240}px), 1fr))` : `repeat(${component.columns ?? 3}, minmax(0, 1fr))`) : undefined,
             gridTemplateRows: grid && component.rows ? `repeat(${component.rows}, auto)` : undefined,
             columnGap: component.columnGap ?? component.gap,
             rowGap: component.rowGap ?? component.gap,
             gap: grid ? undefined : component.gap,
             padding: component.padding,
-            boxSizing: "border-box",
-            minWidth: 0,
-            width: context.editing || responsive ? "100%" : undefined
-          }}
+            boxSizing: "border-box" as const,
+            minWidth: 0
+          };
+      const defaults = responsiveLayout ?? getDefaultLayout(component.tag ?? component.type);
+      return (
+        <Tag
+          data-layout-mode={mode}
+          className={context.editing ? "zy-responsive-container min-h-16 rounded-lg border border-dashed border-slate-300" : "zy-responsive-container"}
+          style={{ ...layoutStyle, width: context.editing ? "100%" : layoutStyle.width, padding: component.padding ?? defaults.padding }}
         >{children}</Tag>
       );
     }

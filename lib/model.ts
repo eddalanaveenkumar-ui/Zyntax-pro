@@ -7,6 +7,7 @@ import {
 } from "./design";
 
 import { iconNames } from "./icons";
+import { acceptsChildren } from "./layout/responsive-layout";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -380,6 +381,38 @@ export const DEFAULT_CANVAS: CanvasFrame = {
   height: 900
 };
 
+export const PageLayoutSettingsSchema = z.object({
+  waterFlow: z.boolean().default(false),
+  scrolling: z.boolean().default(false),
+  sheetHeight: z.number().int().min(100).max(100000).default(900),
+  showViewportGuides: z.boolean().default(true)
+}).strict();
+
+export const ResponsiveLayoutSchema = z.object({
+  mode: z.enum(["free", "row", "column", "grid", "block"]),
+  widthMode: z.enum(["fixed", "fill", "hug", "percentage"]),
+  heightMode: z.enum(["fixed", "fill", "hug", "percentage"]),
+  width: z.number().min(0).max(100000),
+  height: z.number().min(0).max(100000),
+  x: z.number().min(-100000).max(100000),
+  y: z.number().min(-100000).max(100000),
+  minWidth: z.number().min(0).max(100000).optional(),
+  maxWidth: z.number().min(0).max(100000).optional(),
+  minHeight: z.number().min(0).max(100000).optional(),
+  gap: z.number().min(0).max(1000),
+  rowGap: z.number().min(0).max(1000).optional(),
+  columnGap: z.number().min(0).max(1000).optional(),
+  padding: z.number().min(0).max(1000),
+  columns: z.number().int().min(1).max(24),
+  minColumnWidth: z.number().min(40).max(5000),
+  wrap: z.boolean(),
+  alignItems: z.enum(["start", "center", "end", "stretch"]),
+  justifyContent: z.enum(["start", "center", "end", "space-between", "space-around", "space-evenly"])
+}).strict();
+
+export type ResponsiveLayout = z.infer<typeof ResponsiveLayoutSchema>;
+export type PageLayoutSettingsData = z.infer<typeof PageLayoutSettingsSchema>;
+
 const shared = {
   key: KeySchema,
   id: ComponentIdSchema,
@@ -390,6 +423,7 @@ const shared = {
   design: DesignSchema.optional(),
   animation: AnimationSchema.optional(),
   layout: LayoutSchema.optional(),
+  responsiveLayout: ResponsiveLayoutSchema.optional(),
   bindings: z
     .record(z.string().max(60), BindingPathSchema)
     .optional(),
@@ -1023,9 +1057,10 @@ export const PageSchema = z.object({
   canvas: FrameSchema.optional(),
   waterFlow: z.boolean().optional(),
   scrolling: z.boolean().optional(),
-  sheetHeight: z.number().int().min(240).max(20000).optional(),
+  sheetHeight: z.number().int().min(240).max(100000).optional(),
   autoGrow: z.boolean().optional(),
   smoothScrolling: z.boolean().optional(),
+  layoutSettings: PageLayoutSettingsSchema.optional(),
   access: PageAccessSchema.optional(),
   parameters: z
     .array(
@@ -1083,8 +1118,8 @@ export const PageSchema = z.object({
         break;
       }
 
-      if (parent.type !== "container" && parent.type !== "form") {
-        problem(index, "parent", "Only containers and forms accept children.");
+      if (!acceptsChildren(parent.type)) {
+        problem(index, "parent", `Component "${parent.id}" cannot contain children.`);
         break;
       }
 

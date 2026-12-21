@@ -10,7 +10,6 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  pointerWithin,
   useDraggable,
   useSensor,
   useSensors,
@@ -56,6 +55,8 @@ import {
 import type { Rect } from "@/lib/alignment";
 
 import { registry } from "@/lib/registry";
+import { containerCollisionDetection } from "@/lib/layout/container-collision";
+import { canInsertInto } from "@/lib/layout/container-tree";
 
 import {
   createPaletteComponent,
@@ -96,21 +97,11 @@ import Inspector from "./Inspector";
 import LayersPanel from "./LayersPanel";
 import PageInspector from "./PageInspector";
 import ProjectActions from "./ProjectActions";
+import CanvasLayoutControls from "./canvas/CanvasLayoutControls";
+import { DEFAULT_PAGE_LAYOUT } from "@/lib/layout/responsive-layout";
 import TemplateGallery from "./TemplateGallery";
 
-const collisionDetection: CollisionDetection = (args) => {
-  const collisions = pointerWithin(args);
-
-  return collisions.sort((a, b) => {
-    const aDepth =
-      a.data?.droppableContainer?.data.current?.depth ?? 0;
-
-    const bDepth =
-      b.data?.droppableContainer?.data.current?.depth ?? 0;
-
-    return bDepth - aDepth;
-  });
-};
+const collisionDetection: CollisionDetection = containerCollisionDetection;
 
 function PaletteItem({
   itemId,
@@ -156,6 +147,16 @@ function PaletteItem({
   );
 }
 
+function containerKeyAtPoint(clientX: number, clientY: number): string | null {
+  if (typeof document === "undefined") return null;
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    const node = (element as HTMLElement).closest?.("[data-drop-container='true']");
+    const key = node?.getAttribute("data-container-key");
+    if (key) return key;
+  }
+  return null;
+}
+
 function formKeyAtPoint(
   clientX: number,
   clientY: number
@@ -181,13 +182,13 @@ function formKeyAtPoint(
 function isAutoLayoutForm(
   component: ComponentDefinition | undefined
 ): boolean {
-  return Boolean(
-    component &&
-      component.type === "form" &&
-      (component.formLayout === "vertical" ||
-        component.formLayout === "horizontal" ||
-        component.formLayout === "grid")
-  );
+  if (!component) return false;
+  if (component.type === "form") return component.formLayout === "vertical" || component.formLayout === "horizontal" || component.formLayout === "grid";
+  if (component.type === "container") {
+    const mode = component.responsiveLayout?.mode ?? component.layoutMode ?? component.direction;
+    return mode === "row" || mode === "column" || mode === "grid";
+  }
+  return false;
 }
 
 const canvasPresets = [
@@ -932,15 +933,19 @@ export default function Editor({
     );
 
     if (!created) return;
+    if (parentKey && !canInsertInto([...components, created], created, parentKey)) {
+      setError("This component cannot be placed inside that container.");
+      return;
+    }
 
     let placed = created;
 
     if (parent && isAutoLayoutForm(parent)) {
       placed = { ...created } as ComponentDefinition;
-
-      if ("layout" in placed) {
-        delete (placed as { layout?: unknown }).layout;
-      }
+      if ("layout" in placed) delete (placed as { layout?: unknown }).layout;
+    } else if (parent?.type === "container") {
+      placed = { ...created } as ComponentDefinition;
+      if ("layout" in placed) delete (placed as { layout?: unknown }).layout;
     } else if (parent && parent.type === "form") {
       const siblings = components.filter(
         (component) => component.parent === parentKey
@@ -1135,25 +1140,26 @@ export default function Editor({
         at = { x, y };
       }
 
-      const hitForm = formKeyAtPoint(clientX, clientY);
-
-      if (hitForm) {
-        const formComponent = currentPage().components.find(
-          (component) => component.key === hitForm
-        );
-        const itemType =
-          getPaletteItem(itemId)?.type ?? source.type;
-
-        if (formComponent?.type === "form") {
-          if (itemType === "form") {
-            setError(
-              "Forms cannot be nested inside other forms."
-            );
+      const targetContainer = containerKeyAtPoint(clientX, clientY);
+      if (targetContainer) {
+        const target = currentPage().components.find((component) => component.key === targetContainer);
+        const itemType = getPaletteItem(itemId)?.type ?? source.type;
+        if (target && registry[target.type]?.acceptsChildren) {
+          if (target.type === "form" && itemType === "form") {
+            setError("Forms cannot be nested inside other forms.");
             return;
           }
-
-          parentKey = hitForm;
+          parentKey = targetContainer;
         }
+      }
+      const hitForm = formKeyAtPoint(clientX, clientY);
+      if (!parentKey && hitForm) {
+        const itemType = getPaletteItem(itemId)?.type ?? source.type;
+        if (itemType === "form") {
+          setError("Forms cannot be nested inside other forms.");
+          return;
+        }
+        parentKey = hitForm;
       }
     }
 
@@ -2624,20 +2630,28 @@ export default function Editor({
                     ))}
                   </select>
 
-                  <label className="flex items-center gap-1" title="Allow responsive layouts on this page">
-                    <input type="checkbox" checked={Boolean(page.waterFlow)} onChange={(event) => updatePage({ ...page, waterFlow: event.target.checked })} /> Water Flow
-                  </label>
-                  <label className="flex items-center gap-1" title="Allow this page to scroll vertically">
-                    <input type="checkbox" checked={Boolean(page.scrolling)} onChange={(event) => {
-                      if (event.target.checked) {
-                        setScrollHeightDraft(page.sheetHeight ?? Math.max(canvas.height * 3, 1800));
+                  <CanvasLayoutControls
+                    settings={{
+                      ...DEFAULT_PAGE_LAYOUT,
+                      waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false,
+                      scrolling: page.layoutSettings?.scrolling ?? page.scrolling ?? false,
+                      sheetHeight: page.layoutSettings?.sheetHeight ?? page.sheetHeight ?? canvas.height,
+                      showViewportGuides: page.layoutSettings?.showViewportGuides ?? true
+                    }}
+                    deviceWidth={canvas.width}
+                    deviceHeight={canvas.height}
+                    onChange={(next) => {
+                      const wasScrolling = page.layoutSettings?.scrolling ?? page.scrolling ?? false;
+                      if (next.scrolling && !wasScrolling) {
+                        setScrollHeightDraft(next.sheetHeight);
                         setScrollAutoGrowDraft(page.autoGrow ?? true);
                         setScrollSmoothDraft(page.smoothScrolling ?? true);
                         setScrollSetupOpen(true);
-                      } else updatePage({ ...page, scrolling: false });
-                    }} /> Scroll
-                  </label>
-                  {page.scrolling && <label className="flex items-center gap-1">Height <input aria-label="Sheet height" type="number" min={240} max={20000} step={100} className="w-20 rounded border px-1" value={page.sheetHeight ?? canvas.height} onChange={(event) => updatePage({ ...page, sheetHeight: Math.max(240, Math.min(20000, Number(event.target.value) || canvas.height)) })} /> px</label>}
+                        return;
+                      }
+                      updatePage({ ...page, ...next, waterFlow: next.waterFlow, scrolling: next.scrolling, sheetHeight: next.sheetHeight, layoutSettings: next });
+                    }}
+                  />
                   {selectedKeys.length > 0 && (
                     <span>
                       {selectedKeys.length} selected
@@ -2792,11 +2806,11 @@ export default function Editor({
           <section role="dialog" aria-modal="true" aria-labelledby="scroll-setup-title" className="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-2xl">
             <div><h2 id="scroll-setup-title" className="text-lg font-semibold text-slate-900">Enable page scrolling</h2><p className="mt-1 text-sm text-slate-500">Set a starting sheet height. You can change it later.</p></div>
             <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Current canvas: {canvas.width} × {canvas.height}px</div>
-            <label className="property">Sheet height (px)<input className="field" type="number" min={240} max={20000} step={100} value={scrollHeightDraft} onChange={(event) => setScrollHeightDraft(Math.max(240, Math.min(20000, Number(event.target.value) || canvas.height)))} /></label>
-            <div className="flex flex-wrap gap-2">{[2, 3, 5].map((screens) => <button key={screens} type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(Math.min(20000, canvas.height * screens))}>{screens} screens</button>)}<button type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(canvas.height)}>Custom</button></div>
+            <label className="property">Sheet height (px)<input className="field" type="number" min={canvas.height} max={100000} step={100} value={scrollHeightDraft} onChange={(event) => setScrollHeightDraft(Math.max(canvas.height, Math.min(100000, Number(event.target.value) || canvas.height)))} /></label>
+            <div className="flex flex-wrap gap-2">{[2, 3, 5].map((screens) => <button key={screens} type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(Math.min(100000, canvas.height * screens))}>{screens} screens</button>)}<button type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(canvas.height)}>Custom</button></div>
             <label className="check"><input type="checkbox" checked={scrollAutoGrowDraft} onChange={(event) => setScrollAutoGrowDraft(event.target.checked)} /> Automatically grow with content</label>
             <label className="check"><input type="checkbox" checked={scrollSmoothDraft} onChange={(event) => setScrollSmoothDraft(event.target.checked)} /> Smooth scrolling</label>
-            <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setScrollSetupOpen(false)}>Cancel</button><button type="button" className="btn-primary" onClick={() => { updatePage({ ...page, scrolling: true, sheetHeight: scrollHeightDraft, autoGrow: scrollAutoGrowDraft, smoothScrolling: scrollSmoothDraft }); setScrollSetupOpen(false); }}>Apply</button></div>
+            <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setScrollSetupOpen(false)}>Cancel</button><button type="button" className="btn-primary" onClick={() => { const layoutSettings = { ...DEFAULT_PAGE_LAYOUT, ...(page.layoutSettings ?? {}), waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false, scrolling: true, sheetHeight: scrollHeightDraft, showViewportGuides: page.layoutSettings?.showViewportGuides ?? true }; updatePage({ ...page, ...layoutSettings, scrolling: true, sheetHeight: scrollHeightDraft, autoGrow: scrollAutoGrowDraft, smoothScrolling: scrollSmoothDraft, layoutSettings }); setScrollSetupOpen(false); }}>Apply</button></div>
           </section>
         </div>
       )}

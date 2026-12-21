@@ -13,6 +13,8 @@ import {
 import { registry } from "@/lib/registry";
 import { isFieldComponent } from "@/lib/forms";
 import { descendants } from "@/lib/tree";
+import { getDefaultLayout } from "@/lib/layout/responsive-layout";
+import ResponsiveLayoutInspector from "./inspector/ResponsiveLayoutInspector";
 
 import AnimationInspector from "./AnimationInspector";
 import {
@@ -494,6 +496,12 @@ export default function Inspector({
           </>}
         </>
       )}
+
+      <ResponsiveLayoutInspector
+        value={c.responsiveLayout ?? getDefaultLayout(c.type === "container" ? c.tag ?? c.type : c.type)}
+        isContainer={registry[c.type].acceptsChildren}
+        onChange={(responsiveLayout) => onChange({ ...c, responsiveLayout } as ComponentDefinition)}
+      />
 
       {isMedia && (
         <section className="space-y-3 rounded-xl border bg-white p-4">
