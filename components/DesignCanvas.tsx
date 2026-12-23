@@ -24,7 +24,7 @@ import {
   insertIntoContainer,
   siblingAfterPoint
 } from "@/lib/layout/container-tree";
-import { growWithChildren, usesAutoLayout } from "@/lib/layout/responsive-layout";
+import { childLayoutMode, fillsOwnHeight, getFlowChildStyle, growWithChildren, usesAutoLayout } from "@/lib/layout/responsive-layout";
 
 import {
   componentLayoutStyle,
@@ -408,6 +408,7 @@ export default function DesignCanvas({
 
   const context: RenderContext = {
     editing: true,
+    waterFlow: pageFlows,
     text: (value) => value,
     run: () => {},
     selectedKeys,
@@ -1978,9 +1979,15 @@ export default function DesignCanvas({
           padding: component.padding,
           minWidth: 0,
           position: "relative",
-          visibility: component.visible
-            ? undefined
-            : "hidden",
+          ...(parentAuto
+            ? getFlowChildStyle(
+                component,
+                childLayoutMode(parentComponent, pageFlows),
+                pageFlows
+              )
+            : {}),
+          // Hidden items take no space in Preview either.
+          ...(component.visible ? {} : { display: "none" }),
           touchAction: "none"
         };
 
@@ -2050,7 +2057,9 @@ export default function DesignCanvas({
           data-visual-root
           // Same rule as the Renderer, so the canvas matches Preview.
           className={
-            component.layout ? "zyntax-node-fill" : undefined
+            fillsOwnHeight(component, parentAuto)
+              ? "zyntax-node-fill"
+              : undefined
           }
           style={{ position: "relative" }}
         >
@@ -2060,7 +2069,7 @@ export default function DesignCanvas({
               componentType={component.type}
               depth={componentDepth(components, component)}
               empty={!components.some((item) => item.parent === component.key)}
-              style={{ width: "100%", minHeight: component.type === "form" ? 120 : 80 }}
+              style={{ width: "100%" }}
             >
               {content}
             </ContainerDropZone>

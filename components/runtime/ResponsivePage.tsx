@@ -32,7 +32,7 @@ export default function ResponsivePage({ settings, deviceWidth, deviceHeight, au
   const pageHeight = settings.scrolling ? (autoGrow ? Math.max(baseHeight, contentHeight) : baseHeight) : deviceHeight;
   const fittedHeight = settings.scrolling ? pageHeight * scale : pageHeight * scale;
 
-  return <div ref={viewportRef} className="zy-runtime-viewport" data-water-flow={settings.waterFlow} data-scroll={settings.scrolling} style={{ width: "100%", minHeight: "100dvh", height: "100dvh", overflowX: "hidden", overflowY: settings.scrolling ? "auto" : "hidden", overscrollBehavior: "contain", scrollBehavior: settings.scrolling ? "smooth" : "auto", ...background, ...(background ? { backgroundAttachment: "local" } : {}) }}>
+  return <div ref={viewportRef} className="zy-runtime-viewport" data-water-flow={settings.waterFlow} data-scroll={settings.scrolling} style={{ width: "100%", minHeight: "var(--zy-viewport-height, 100dvh)", height: "var(--zy-viewport-height, 100dvh)", overflowX: "hidden", overflowY: settings.scrolling ? "auto" : "hidden", overscrollBehavior: "contain", scrollBehavior: settings.scrolling ? "smooth" : "auto", ...background, ...(background ? { backgroundAttachment: "local" } : {}) }}>
     <div style={{ position: "relative", width: width * scale, height: fittedHeight, minHeight: "100%", marginInline: "auto", overflow: "hidden" }}>
       <div ref={contentRef} className="zy-runtime-content" style={{ width, minHeight: baseHeight, height: settings.scrolling ? "auto" : deviceHeight, position: "relative", boxSizing: "border-box", transform: `scale(${scale})`, transformOrigin: "top left", overflow: settings.scrolling ? "visible" : "hidden" }}>
         {children}

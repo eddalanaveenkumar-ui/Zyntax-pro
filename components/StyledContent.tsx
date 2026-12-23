@@ -206,10 +206,6 @@ export default function StyledContent({
     .filter(Boolean)
     .join(" ");
 
-  if (!component.design && !component.animation && !editing) {
-    return <>{children}</>;
-  }
-
   return (
     <div
       ref={ref}

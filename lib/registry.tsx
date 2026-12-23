@@ -7,7 +7,7 @@ import type {
 } from "./model";
 
 import { valueToString } from "./data";
-import { getContainerStyle, getDefaultLayout } from "./layout/responsive-layout";
+import { getContainerStyle, getDefaultLayout, getGridColumns } from "./layout/responsive-layout";
 import { extraComponents } from "./extra-components";
 import {
   FieldControl,
@@ -132,7 +132,7 @@ export const registry: Registry = {
             display: grid ? "grid" : mode === "inline" ? "inline-flex" : mode === "block" || mode === "free" ? "block" : "flex",
             flexDirection: mode === "row" ? "row" as const : "column" as const,
             flexWrap: mode === "row" ? "wrap" as const : undefined,
-            gridTemplateColumns: grid ? (waterFlow && component.responsiveGrid ? `repeat(auto-fit, minmax(min(100%, ${component.minimumItemWidth ?? 240}px), 1fr))` : `repeat(${component.columns ?? 3}, minmax(0, 1fr))`) : undefined,
+            gridTemplateColumns: grid ? getGridColumns(component.columns ?? 3, component.minimumItemWidth ?? 240, component.columnGap ?? component.gap, waterFlow && Boolean(component.responsiveGrid)) : undefined,
             gridTemplateRows: grid && component.rows ? `repeat(${component.rows}, auto)` : undefined,
             columnGap: component.columnGap ?? component.gap,
             rowGap: component.rowGap ?? component.gap,
@@ -142,11 +142,13 @@ export const registry: Registry = {
             minWidth: 0
           };
       const defaults = responsiveLayout ?? getDefaultLayout(component.tag ?? component.type);
+      // Editor helpers must not take up space, or Preview would differ.
+      const empty = Array.isArray(children) && children.length === 0;
       return (
         <Tag
           data-layout-mode={mode}
-          className={context.editing ? "zy-responsive-container min-h-16 rounded-lg border border-dashed border-slate-300" : "zy-responsive-container"}
-          style={{ ...layoutStyle, width: context.editing ? "100%" : layoutStyle.width, padding: component.padding ?? defaults.padding }}
+          className={context.editing ? `zy-responsive-container zy-container-outline${empty ? " min-h-16" : ""}` : "zy-responsive-container"}
+          style={{ ...layoutStyle, width: "100%", padding: component.padding ?? defaults.padding }}
         >{children}</Tag>
       );
     }

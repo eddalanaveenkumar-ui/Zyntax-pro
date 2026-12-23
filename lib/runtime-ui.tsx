@@ -321,7 +321,7 @@ export function FormControl({
       data-form-key={component.key}
       className={
         editing
-          ? "rounded-lg border border-dashed border-indigo-300"
+          ? "zy-container-outline zy-form-outline"
           : ""
       }
       onSubmit={handleSubmit}
@@ -1514,7 +1514,7 @@ export function FieldControl({
           )}
         </div>
 
-        {!editing && component.showStrength && (
+        {component.showStrength && (
           <div className="mt-1 h-1 w-full overflow-hidden rounded bg-slate-200">
             <div
               className="h-full rounded transition-all"
@@ -1536,7 +1536,7 @@ export function FieldControl({
           </div>
         )}
 
-        {!editing && showChecklist && (
+        {showChecklist && (
           <ul className="mt-1 space-y-0.5 text-xs">
             {requirementList.map((item) => (
               <li
