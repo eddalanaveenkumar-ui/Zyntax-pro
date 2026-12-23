@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { getContainerStyle, getDefaultLayout, getElementStyle, resolveSize } from "../lib/layout/responsive-layout";
+import { DEFAULT_PAGE_LAYOUT, getContainerStyle, getDefaultLayout, getElementStyle, resolveSize, withPageLayoutSettings } from "../lib/layout/responsive-layout";
 import { canInsertInto, insertIntoContainer, isDescendant } from "../lib/layout/container-tree";
-import { ResponsiveLayoutSchema, PageLayoutSettingsSchema } from "../lib/model";
+import { PageLayoutSettingsSchema, PageSchema, ResponsiveLayoutSchema, newDefinition } from "../lib/model";
 
 const base = { key: "a", type: "container", parent: null };
 
@@ -29,6 +29,23 @@ describe("responsive layout primitives", () => {
     expect(ResponsiveLayoutSchema.safeParse(getDefaultLayout("grid")).success).toBe(true);
     expect(PageLayoutSettingsSchema.safeParse({ waterFlow: true, scrolling: true, sheetHeight: 4000, showViewportGuides: false }).success).toBe(true);
     expect(PageLayoutSettingsSchema.safeParse({ waterFlow: false, scrolling: false, sheetHeight: 2, showViewportGuides: true }).success).toBe(false);
+  });
+
+  it.each([
+    ["Water Flow", { waterFlow: true }],
+    ["Scroll", { scrolling: true, sheetHeight: 1800 }],
+    ["Guides", { scrolling: true, showViewportGuides: false }]
+  ])("produces a valid page when %s is toggled", (_label, changes) => {
+    const settings = { ...DEFAULT_PAGE_LAYOUT, ...changes };
+    const result = PageSchema.safeParse(withPageLayoutSettings(newDefinition().pages[0], settings));
+    expect(result.error?.issues).toBeUndefined();
+    expect(result.data).toMatchObject({
+      waterFlow: settings.waterFlow,
+      scrolling: settings.scrolling,
+      sheetHeight: settings.sheetHeight,
+      layoutSettings: settings
+    });
+    expect(result.data).not.toHaveProperty("showViewportGuides");
   });
 
   it("prevents circular container moves and inserts valid children", () => {
