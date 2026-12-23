@@ -30,6 +30,7 @@ import {
   componentLayoutStyle,
   defaultLayoutFor,
   isPositionable,
+  pageBackgroundStyle,
   pageCanvas,
   type ComponentDefinition,
   type ComponentLayout,
@@ -2204,6 +2205,7 @@ export default function DesignCanvas({
         <div
           ref={frameRef}
           data-canvas-frame
+          data-sheet-selected={selectedKeys.length === 0}
           className="zyntax-canvas-frame absolute bg-white shadow-md"
           style={{
             left: STAGE_MARGIN,
@@ -2212,7 +2214,13 @@ export default function DesignCanvas({
             height: designHeight,
             overflow: pageScrollEnabled ? "visible" : "hidden",
             transform: `scale(${scale})`,
-            transformOrigin: "top left"
+            transformOrigin: "top left",
+            ...pageBackgroundStyle(page.background),
+            // The sheet is selected when no component is.
+            outline:
+              selectedKeys.length === 0
+                ? `${2 / scale}px solid #4f46e5`
+                : undefined
           }}
         >
           {renderLevel(null)}

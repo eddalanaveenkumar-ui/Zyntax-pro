@@ -29,7 +29,7 @@ const presets = [
   "#EC4899"
 ];
 
-function ColorField({
+export function ColorField({
   label,
   value,
   fallback,

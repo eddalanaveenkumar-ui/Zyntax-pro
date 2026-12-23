@@ -13,6 +13,7 @@ import {
   DefinitionSchema,
   RouteSchema,
   matchPage,
+  pageBackgroundStyle,
   pageCanvas,
   pageUsesCanvas,
   type AppDefinition
@@ -360,6 +361,8 @@ function ApplicationRuntime({
     (component) =>
       component.parent === null && component.visible
   );
+  const background = pageBackgroundStyle(page.background);
+  const showsPage = hasVisibleContent || Boolean(background);
 
   return (
     <main className="min-h-screen bg-white">
@@ -392,12 +395,19 @@ function ApplicationRuntime({
       <div
         key={page.key}
         className={
-          hasVisibleContent
-            ? "overflow-auto p-6"
-            : "mx-auto max-w-5xl p-8"
+          background
+            ? "overflow-auto"
+            : showsPage
+              ? "overflow-auto p-6"
+              : "mx-auto max-w-5xl p-8"
+        }
+        style={
+          background && !pageUsesCanvas(page)
+            ? { ...background, minHeight: "100dvh" }
+            : undefined
         }
       >
-        {!hasVisibleContent ? (
+        {!showsPage ? (
           <div className="flex min-h-[60vh] items-center justify-center">
             <div className="text-center">
               <h1 className="text-xl font-semibold text-slate-700">
@@ -438,11 +448,12 @@ function ApplicationRuntime({
                 deviceWidth={pageCanvas(page).width}
                 deviceHeight={pageCanvas(page).height}
                 autoGrow={page.autoGrow ?? true}
+                background={background}
               >
                 <Renderer components={page.components} waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false} />
               </ResponsivePage>
             ) : (
-              <div className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm">
+              <div className={background ? "mx-auto max-w-5xl p-8" : "mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm"}>
                 <Renderer components={page.components} waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false} />
               </div>
             )}

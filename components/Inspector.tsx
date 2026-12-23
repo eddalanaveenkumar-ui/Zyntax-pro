@@ -34,7 +34,7 @@ import RepeaterInspector from "./RepeaterInspector";
 import WorkflowEditor from "./WorkflowEditor";
 
 interface Props {
-  component: ComponentDefinition | undefined;
+  component: ComponentDefinition;
   components: ComponentDefinition[];
   pages: PageDefinition[];
   currentPage?: PageDefinition;
@@ -90,19 +90,6 @@ export default function Inspector({
   onMove,
   onParent
 }: Props) {
-  if (!c) {
-    return (
-      <div className="p-5">
-        <h2 className="font-semibold">Properties</h2>
-
-        <p className="mt-3 text-sm text-slate-500">
-          Select a component on the canvas to configure its
-          properties, validation, data bindings and actions.
-        </p>
-      </div>
-    );
-  }
-
   const validation = ComponentSchema.safeParse(c);
   const unavailableParents = descendants(components, c.key);
 
@@ -124,7 +111,7 @@ export default function Inspector({
     property: string,
     path: string | undefined
   ) {
-    onChange(withBinding(c!, property, path));
+    onChange(withBinding(c, property, path));
   }
 
   const isForm = c.type === "form";

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   AnimationSchema,
+  ColorSchema,
   DesignSchema
 } from "./design";
 
@@ -1049,6 +1050,39 @@ export type ReusableDesign = z.infer<
   typeof ReusableDesignSchema
 >;
 
+/*
+ * Background images are linked, not uploaded. Only https is
+ * accepted, since browsers block http images on https sites.
+ */
+export const ImageUrlSchema = z
+  .string()
+  .trim()
+  .max(2048, "This image link is too long.")
+  .refine(
+    (value) => {
+      if (!/^https:\/\//i.test(value)) return false;
+
+      try {
+        return Boolean(new URL(value));
+      } catch {
+        return false;
+      }
+    },
+    "Enter an image link that starts with https://"
+  );
+
+export const PageBackgroundSchema = z
+  .object({
+    color: ColorSchema.optional(),
+    image: ImageUrlSchema.optional(),
+    imageFit: z
+      .enum(["cover", "contain", "stretch", "tile"])
+      .optional()
+  })
+  .strict();
+
+export type PageBackground = z.infer<typeof PageBackgroundSchema>;
+
 export const PageSchema = z.object({
   key: KeySchema,
   name: NameSchema,
@@ -1061,6 +1095,7 @@ export const PageSchema = z.object({
   autoGrow: z.boolean().optional(),
   smoothScrolling: z.boolean().optional(),
   layoutSettings: PageLayoutSettingsSchema.optional(),
+  background: PageBackgroundSchema.optional(),
   access: PageAccessSchema.optional(),
   parameters: z
     .array(
@@ -1428,6 +1463,42 @@ export function pageUsesCanvas(page: PageDefinition): boolean {
       Boolean(component.layout)
     )
   );
+}
+
+const backgroundSizes = {
+  cover: "cover",
+  contain: "contain",
+  stretch: "100% 100%",
+  tile: "auto"
+};
+
+export function pageBackgroundStyle(
+  background?: PageBackground
+): CSSProperties | undefined {
+  if (!background?.color && !background?.image) return undefined;
+
+  const style: CSSProperties = {
+    backgroundColor: background.color ?? "#ffffff"
+  };
+
+  if (background.image) {
+    const fit = background.imageFit ?? "cover";
+
+    // Quotes and backslashes would end the CSS string early.
+    const url = new URL(background.image).href.replace(
+      /["\\]/g,
+      encodeURIComponent
+    );
+
+    style.backgroundImage = `url("${url}")`;
+    style.backgroundSize = backgroundSizes[fit];
+    style.backgroundRepeat =
+      fit === "tile" ? "repeat" : "no-repeat";
+    style.backgroundPosition =
+      fit === "tile" ? "left top" : "center";
+  }
+
+  return style;
 }
 
 export function componentLayoutStyle(

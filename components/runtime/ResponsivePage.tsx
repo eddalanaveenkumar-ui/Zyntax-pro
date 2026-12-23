@@ -1,10 +1,10 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PageLayoutSettings } from "@/lib/layout/responsive-layout";
 
-export default function ResponsivePage({ settings, deviceWidth, deviceHeight, autoGrow = true, children }: {
-  settings: PageLayoutSettings; deviceWidth: number; deviceHeight: number; autoGrow?: boolean; children: ReactNode;
+export default function ResponsivePage({ settings, deviceWidth, deviceHeight, autoGrow = true, background, children }: {
+  settings: PageLayoutSettings; deviceWidth: number; deviceHeight: number; autoGrow?: boolean; background?: CSSProperties; children: ReactNode;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -32,7 +32,7 @@ export default function ResponsivePage({ settings, deviceWidth, deviceHeight, au
   const pageHeight = settings.scrolling ? (autoGrow ? Math.max(baseHeight, contentHeight) : baseHeight) : deviceHeight;
   const fittedHeight = settings.scrolling ? pageHeight * scale : pageHeight * scale;
 
-  return <div ref={viewportRef} className="zy-runtime-viewport" data-water-flow={settings.waterFlow} data-scroll={settings.scrolling} style={{ width: "100%", minHeight: "100dvh", height: "100dvh", overflowX: "hidden", overflowY: settings.scrolling ? "auto" : "hidden", overscrollBehavior: "contain", scrollBehavior: settings.scrolling ? "smooth" : "auto" }}>
+  return <div ref={viewportRef} className="zy-runtime-viewport" data-water-flow={settings.waterFlow} data-scroll={settings.scrolling} style={{ width: "100%", minHeight: "100dvh", height: "100dvh", overflowX: "hidden", overflowY: settings.scrolling ? "auto" : "hidden", overscrollBehavior: "contain", scrollBehavior: settings.scrolling ? "smooth" : "auto", ...background, ...(background ? { backgroundAttachment: "local" } : {}) }}>
     <div style={{ position: "relative", width: width * scale, height: fittedHeight, minHeight: "100%", marginInline: "auto", overflow: "hidden" }}>
       <div ref={contentRef} className="zy-runtime-content" style={{ width, minHeight: baseHeight, height: settings.scrolling ? "auto" : deviceHeight, position: "relative", boxSizing: "border-box", transform: `scale(${scale})`, transformOrigin: "top left", overflow: settings.scrolling ? "visible" : "hidden" }}>
         {children}

@@ -10,6 +10,7 @@ import {
   defaultLayoutFor,
   newDefinition,
   newPage,
+  pageBackgroundStyle,
   pageCanvas,
   pageUsesCanvas,
   type ComponentDefinition
@@ -368,5 +369,63 @@ describe("layer tree operations", () => {
       width: 100,
       height: 40
     });
+  });
+});
+
+describe("page background", () => {
+  const image = "https://example.com/photo.jpg";
+
+  it("stays optional and keeps color, image and fit when saved", () => {
+    const page = newPage("Home", "/");
+    const background = {
+      color: "#ff8800",
+      image,
+      imageFit: "contain" as const
+    };
+
+    expect(PageSchema.parse(page).background).toBeUndefined();
+    expect(
+      PageSchema.parse({ ...page, background }).background
+    ).toEqual(background);
+  });
+
+  it.each([
+    ["http link", "http://example.com/photo.jpg"],
+    ["embedded data", "data:image/png;base64,AAAA"],
+    ["script", "javascript:alert(1)"],
+    ["plain text", "my photo"],
+    ["missing host", "https://"]
+  ])("rejects an image given as %s", (_label, value) => {
+    expect(
+      PageSchema.safeParse({
+        ...newPage("Home", "/"),
+        background: { image: value }
+      }).success
+    ).toBe(false);
+  });
+
+  it("leaves pages without a background untouched", () => {
+    expect(pageBackgroundStyle(undefined)).toBeUndefined();
+    expect(pageBackgroundStyle({})).toBeUndefined();
+  });
+
+  it("fills the page with the image by default, over the color", () => {
+    expect(
+      pageBackgroundStyle({ color: "#112233", image })
+    ).toEqual({
+      backgroundColor: "#112233",
+      backgroundImage: `url("${image}")`,
+      backgroundSize: "cover",
+      backgroundRepeat: "no-repeat",
+      backgroundPosition: "center"
+    });
+  });
+
+  it("does not let a link break out of the CSS url", () => {
+    expect(
+      pageBackgroundStyle({
+        image: 'https://example.com/a.png?x="),url(\\b'
+      })?.backgroundImage
+    ).toBe('url("https://example.com/a.png?x=%22),url(%5Cb")');
   });
 });
