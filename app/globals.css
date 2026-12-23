@@ -496,6 +496,11 @@
 .zyntax-canvas-frame {
   position: relative;
   overflow: hidden;
+  user-select: none;
+}
+
+.zyntax-canvas-frame .zyntax-inline-field {
+  user-select: text;
 }
 
 .zyntax-canvas-node {
@@ -515,6 +520,16 @@
 .zyntax-node-fill > .zyntax-styled {
   width: 100%;
   height: 100%;
+}
+
+/* On the canvas a drop zone sits between a container and its content. */
+.zyntax-node-fill > .zy-container-dropzone,
+.zyntax-node-fill > .zy-container-dropzone > .zyntax-styled {
+  height: 100%;
+}
+
+.zyntax-node-fill > .zy-container-dropzone > .zyntax-styled > * {
+  min-height: 100%;
 }
 
 .zyntax-node-fill > .zyntax-styled > * {

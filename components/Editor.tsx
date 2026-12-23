@@ -55,7 +55,7 @@ import {
 import type { Rect } from "@/lib/alignment";
 
 import { registry } from "@/lib/registry";
-import { containerCollisionDetection } from "@/lib/layout/container-collision";
+import { containerCollisionDetection, containerKeyAtPoint } from "@/lib/layout/container-collision";
 import { canInsertInto } from "@/lib/layout/container-tree";
 
 import {
@@ -98,7 +98,7 @@ import LayersPanel from "./LayersPanel";
 import PageInspector from "./PageInspector";
 import ProjectActions from "./ProjectActions";
 import CanvasLayoutControls from "./canvas/CanvasLayoutControls";
-import { DEFAULT_PAGE_LAYOUT, withPageLayoutSettings } from "@/lib/layout/responsive-layout";
+import { DEFAULT_PAGE_LAYOUT, usesAutoLayout, withPageLayoutSettings } from "@/lib/layout/responsive-layout";
 import TemplateGallery from "./TemplateGallery";
 
 const collisionDetection: CollisionDetection = containerCollisionDetection;
@@ -147,16 +147,6 @@ function PaletteItem({
   );
 }
 
-function containerKeyAtPoint(clientX: number, clientY: number): string | null {
-  if (typeof document === "undefined") return null;
-  for (const element of document.elementsFromPoint(clientX, clientY)) {
-    const node = (element as HTMLElement).closest?.("[data-drop-container='true']");
-    const key = node?.getAttribute("data-container-key");
-    if (key) return key;
-  }
-  return null;
-}
-
 function formKeyAtPoint(
   clientX: number,
   clientY: number
@@ -177,18 +167,6 @@ function formKeyAtPoint(
   }
 
   return null;
-}
-
-function isAutoLayoutForm(
-  component: ComponentDefinition | undefined
-): boolean {
-  if (!component) return false;
-  if (component.type === "form") return component.formLayout === "vertical" || component.formLayout === "horizontal" || component.formLayout === "grid";
-  if (component.type === "container") {
-    const mode = component.responsiveLayout?.mode ?? component.layoutMode ?? component.direction;
-    return mode === "row" || mode === "column" || mode === "grid";
-  }
-  return false;
 }
 
 const canvasPresets = [
@@ -320,7 +298,29 @@ export default function Editor({
 
   const frameRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(
+    null
+  );
   const clipboardRef = useRef<ComponentDefinition[]>([]);
+
+  // dnd-kit's drag delta includes the palette's scroll offset, which would
+  // shift every drop, so follow the real pointer position instead.
+  useEffect(() => {
+    function track(event: PointerEvent) {
+      pointerRef.current = {
+        x: event.clientX,
+        y: event.clientY
+      };
+    }
+
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("pointerup", track, true);
+
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerup", track, true);
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -940,21 +940,21 @@ export default function Editor({
 
     let placed = created;
 
-    if (parent && isAutoLayoutForm(parent)) {
+    if (usesAutoLayout(parent)) {
       placed = { ...created } as ComponentDefinition;
       if ("layout" in placed) delete (placed as { layout?: unknown }).layout;
-    } else if (parent?.type === "container") {
-      placed = { ...created } as ComponentDefinition;
-      if ("layout" in placed) delete (placed as { layout?: unknown }).layout;
-    } else if (parent && parent.type === "form") {
+    } else if (parent) {
       const siblings = components.filter(
         (component) => component.parent === parentKey
       );
       const base = defaultLayoutFor(created.type, 0, 0);
-      const width = Math.max(
-        80,
-        (parent.layout?.width ?? 360) - parent.padding * 2
-      );
+      const width =
+        parent.type === "form"
+          ? Math.max(
+              80,
+              (parent.layout?.width ?? 360) - parent.padding * 2
+            )
+          : base.width;
       let x = parent.padding;
       let y = parent.padding + siblings.length * 78;
 
@@ -1085,14 +1085,11 @@ export default function Editor({
       return;
     }
 
-    const activator = event.activatorEvent as PointerEvent;
+    const pointer = pointerRef.current;
 
-    if (typeof activator?.clientX !== "number") return;
+    if (!pointer) return;
 
-    const formKey = formKeyAtPoint(
-      activator.clientX + event.delta.x,
-      activator.clientY + event.delta.y
-    );
+    const formKey = formKeyAtPoint(pointer.x, pointer.y);
 
     setPaletteDropFormKey(formKey);
   }
@@ -1110,17 +1107,11 @@ export default function Editor({
     }
 
     const itemId = String(source.itemId ?? source.type);
-    const activator = event.activatorEvent as PointerEvent;
+    const clientX = pointerRef.current?.x;
+    const clientY = pointerRef.current?.y;
 
     let at: { x: number; y: number } | undefined;
     let parentKey: string | null = null;
-    let clientX: number | undefined;
-    let clientY: number | undefined;
-
-    if (typeof activator?.clientX === "number") {
-      clientX = activator.clientX + event.delta.x;
-      clientY = activator.clientY + event.delta.y;
-    }
 
     if (
       clientX !== undefined &&

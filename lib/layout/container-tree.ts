@@ -1,3 +1,4 @@
+import type { Rect } from "../alignment";
 import { acceptsChildren } from "./responsive-layout";
 
 export interface TreeComponent {
@@ -44,7 +45,30 @@ export function canInsertInto<T extends TreeComponent>(components: T[], child: T
   return true;
 }
 
-export function insertIntoContainer<T extends TreeComponent>(components: T[], child: T, parentKey: string | null): T[] {
+/** Moves a child into a parent, before the given sibling or after all of them. */
+export function insertIntoContainer<T extends TreeComponent>(components: T[], child: T, parentKey: string | null, beforeKey: string | null = null): T[] {
   if (!canInsertInto(components, child, parentKey)) return components;
-  return [...components.filter((component) => component.key !== child.key), { ...child, parent: parentKey }];
+  const rest = components.filter((component) => component.key !== child.key);
+  const placed = { ...child, parent: parentKey };
+  const index = beforeKey === null ? -1 : rest.findIndex((component) => component.key === beforeKey);
+  return index < 0 ? [...rest, placed] : [...rest.slice(0, index), placed, ...rest.slice(index)];
+}
+
+/**
+ * Finds which sibling a drop at the given point should go before. Returns null
+ * to go last. Side-by-side siblings (rows, grids) split on x, stacked ones on y.
+ */
+export function siblingAfterPoint(siblings: { key: string; box: Rect }[], point: { x: number; y: number }, sideBySide: boolean): string | null {
+  let nearest = -1;
+  let shortest = Infinity;
+  siblings.forEach(({ box }, index) => {
+    const dx = Math.max(box.x - point.x, 0, point.x - box.x - box.width);
+    const dy = Math.max(box.y - point.y, 0, point.y - box.y - box.height);
+    const distance = dx * dx + dy * dy;
+    if (distance < shortest) { shortest = distance; nearest = index; }
+  });
+  if (nearest < 0) return null;
+  const { box } = siblings[nearest];
+  const before = sideBySide ? point.x < box.x + box.width / 2 : point.y < box.y + box.height / 2;
+  return siblings[before ? nearest : nearest + 1]?.key ?? null;
 }
