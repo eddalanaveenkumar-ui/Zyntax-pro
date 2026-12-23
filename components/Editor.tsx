@@ -98,7 +98,7 @@ import LayersPanel from "./LayersPanel";
 import PageInspector from "./PageInspector";
 import ProjectActions from "./ProjectActions";
 import CanvasLayoutControls from "./canvas/CanvasLayoutControls";
-import { DEFAULT_PAGE_LAYOUT } from "@/lib/layout/responsive-layout";
+import { DEFAULT_PAGE_LAYOUT, withPageLayoutSettings } from "@/lib/layout/responsive-layout";
 import TemplateGallery from "./TemplateGallery";
 
 const collisionDetection: CollisionDetection = containerCollisionDetection;
@@ -2649,7 +2649,7 @@ export default function Editor({
                         setScrollSetupOpen(true);
                         return;
                       }
-                      updatePage({ ...page, ...next, waterFlow: next.waterFlow, scrolling: next.scrolling, sheetHeight: next.sheetHeight, layoutSettings: next });
+                      updatePage(withPageLayoutSettings(page, next));
                     }}
                   />
                   {selectedKeys.length > 0 && (
@@ -2810,7 +2810,7 @@ export default function Editor({
             <div className="flex flex-wrap gap-2">{[2, 3, 5].map((screens) => <button key={screens} type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(Math.min(100000, canvas.height * screens))}>{screens} screens</button>)}<button type="button" className="rounded-lg border px-3 py-2 text-sm hover:border-indigo-400" onClick={() => setScrollHeightDraft(canvas.height)}>Custom</button></div>
             <label className="check"><input type="checkbox" checked={scrollAutoGrowDraft} onChange={(event) => setScrollAutoGrowDraft(event.target.checked)} /> Automatically grow with content</label>
             <label className="check"><input type="checkbox" checked={scrollSmoothDraft} onChange={(event) => setScrollSmoothDraft(event.target.checked)} /> Smooth scrolling</label>
-            <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setScrollSetupOpen(false)}>Cancel</button><button type="button" className="btn-primary" onClick={() => { const layoutSettings = { ...DEFAULT_PAGE_LAYOUT, ...(page.layoutSettings ?? {}), waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false, scrolling: true, sheetHeight: scrollHeightDraft, showViewportGuides: page.layoutSettings?.showViewportGuides ?? true }; updatePage({ ...page, ...layoutSettings, scrolling: true, sheetHeight: scrollHeightDraft, autoGrow: scrollAutoGrowDraft, smoothScrolling: scrollSmoothDraft, layoutSettings }); setScrollSetupOpen(false); }}>Apply</button></div>
+            <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setScrollSetupOpen(false)}>Cancel</button><button type="button" className="btn-primary" onClick={() => { const layoutSettings = { ...DEFAULT_PAGE_LAYOUT, ...(page.layoutSettings ?? {}), waterFlow: page.layoutSettings?.waterFlow ?? page.waterFlow ?? false, scrolling: true, sheetHeight: scrollHeightDraft, showViewportGuides: page.layoutSettings?.showViewportGuides ?? true }; updatePage({ ...withPageLayoutSettings(page, layoutSettings), autoGrow: scrollAutoGrowDraft, smoothScrolling: scrollSmoothDraft }); setScrollSetupOpen(false); }}>Apply</button></div>
           </section>
         </div>
       )}

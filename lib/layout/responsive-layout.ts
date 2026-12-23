@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { ResponsiveLayout } from "@/lib/model";
+import type { PageDefinition, ResponsiveLayout } from "@/lib/model";
 
 export type LayoutMode = "free" | "row" | "column" | "grid" | "block";
 export type SizeMode = "fixed" | "fill" | "hug" | "percentage";
@@ -17,6 +17,22 @@ export const DEFAULT_PAGE_LAYOUT: PageLayoutSettings = {
   sheetHeight: 900,
   showViewportGuides: true
 };
+
+/**
+ * Writes layout settings to a page. The page schema is strict: it mirrors
+ * waterFlow, scrolling and sheetHeight at the top level, while
+ * showViewportGuides is only valid inside layoutSettings. Do not spread the
+ * settings object onto the page.
+ */
+export function withPageLayoutSettings(page: PageDefinition, settings: PageLayoutSettings): PageDefinition {
+  return {
+    ...page,
+    waterFlow: settings.waterFlow,
+    scrolling: settings.scrolling,
+    sheetHeight: settings.sheetHeight,
+    layoutSettings: settings
+  };
+}
 
 export const DEFAULT_RESPONSIVE_LAYOUT: ResponsiveLayout = {
   mode: "column",
