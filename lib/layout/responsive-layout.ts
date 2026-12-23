@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { PageDefinition, ResponsiveLayout } from "@/lib/model";
+import type { ComponentDefinition, PageDefinition, ResponsiveLayout } from "@/lib/model";
 
 export type LayoutMode = "free" | "row" | "column" | "grid" | "block";
 export type SizeMode = "fixed" | "fill" | "hug" | "percentage";
@@ -57,6 +57,27 @@ export const CONTAINER_TYPES = new Set([
 
 export function acceptsChildren(type: string): boolean {
   return CONTAINER_TYPES.has(type);
+}
+
+/**
+ * True when a parent arranges its own children (rows, columns, grids), so
+ * their saved x/y is ignored. Children of "free" parents keep x/y.
+ */
+export function usesAutoLayout(component: ComponentDefinition | undefined): boolean {
+  if (component?.type === "form") return (component.formLayout ?? "free") !== "free";
+  if (component?.type === "container") {
+    return (component.responsiveLayout?.mode ?? component.layoutMode ?? component.direction) !== "free";
+  }
+  return false;
+}
+
+/**
+ * Lets a sized container grow with its children, like a normal div, instead of
+ * letting them spill out of a fixed height. The saved height is the minimum.
+ */
+export function growWithChildren(component: ComponentDefinition, style: CSSProperties): CSSProperties {
+  if (component.type !== "container" || !usesAutoLayout(component) || typeof style.height !== "number") return style;
+  return { ...style, height: "auto", minHeight: style.height, display: "grid", gridTemplateColumns: "minmax(0, 1fr)" };
 }
 
 export function getDefaultLayout(type: string): ResponsiveLayout {

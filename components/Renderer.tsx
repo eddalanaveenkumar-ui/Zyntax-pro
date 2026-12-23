@@ -25,7 +25,7 @@ import {
   renderRegistered,
   type RenderContext
 } from "@/lib/registry";
-import { getDefaultLayout, getElementStyle, type LayoutMode } from "@/lib/layout/responsive-layout";
+import { getDefaultLayout, getElementStyle, growWithChildren, usesAutoLayout, type LayoutMode } from "@/lib/layout/responsive-layout";
 
 import {
   buildResolveContext,
@@ -39,27 +39,6 @@ interface RendererProps {
   waterFlow?: boolean;
   text?: (value: string) => string;
   run?: (workflow: Workflow) => void;
-}
-
-function isAutoLayoutParent(
-  components: ComponentDefinition[],
-  parentKey: string | null
-): boolean {
-  if (!parentKey) return false;
-
-  const parent = components.find(
-    (component) => component.key === parentKey
-  );
-
-  if (!parent) return false;
-  if (parent.type === "form") {
-    return parent.formLayout === "vertical" || parent.formLayout === "horizontal" || parent.formLayout === "grid";
-  }
-  if (parent.type === "container") {
-    const mode = parent.responsiveLayout?.mode ?? parent.layoutMode ?? parent.direction;
-    return mode !== "free";
-  }
-  return false;
 }
 
 function ClickableNode({
@@ -378,7 +357,7 @@ export default function Renderer({
         : parentComponent?.type === "container"
           ? (parentComponent.responsiveLayout?.mode ?? (parentComponent.layoutMode === "row" || parentComponent.layoutMode === "grid" || parentComponent.layoutMode === "free" || parentComponent.layoutMode === "block" ? parentComponent.layoutMode : parentComponent.direction))
           : "free";
-    const parentAuto = parent === null ? waterFlow : isAutoLayoutParent(components, parent);
+    const parentAuto = parent === null ? waterFlow : usesAutoLayout(parentComponent);
 
     const items = components.filter(
       (component) => component.parent === parent
@@ -415,7 +394,7 @@ export default function Renderer({
               margin: layoutStyle ? 0 : component.margin,
               padding: component.padding,
               minWidth: 0,
-              ...(layoutStyle ?? {}),
+              ...(layoutStyle ? growWithChildren(component, layoutStyle) : {}),
               ...(parentAuto
                 ? {
                     width: "100%"

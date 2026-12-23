@@ -1,5 +1,16 @@
 import { pointerWithin, rectIntersection, type CollisionDetection } from "@dnd-kit/core";
 
+/** The innermost container under the pointer, skipping any the ignore check rejects. */
+export function containerKeyAtPoint(clientX: number, clientY: number, ignore?: (element: Element) => boolean): string | null {
+  if (typeof document === "undefined") return null;
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    if (ignore?.(element)) continue;
+    const key = element.closest("[data-drop-container='true']")?.getAttribute("data-container-key");
+    if (key) return key;
+  }
+  return null;
+}
+
 export const containerCollisionDetection: CollisionDetection = (args) => {
   const collisions = args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
   const targets = collisions.filter((collision) => {

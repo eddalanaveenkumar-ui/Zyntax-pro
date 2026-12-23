@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_LAYOUT, getContainerStyle, getDefaultLayout, getElementStyle, resolveSize, withPageLayoutSettings } from "../lib/layout/responsive-layout";
-import { canInsertInto, insertIntoContainer, isDescendant } from "../lib/layout/container-tree";
+import { DEFAULT_PAGE_LAYOUT, getContainerStyle, getDefaultLayout, getElementStyle, growWithChildren, resolveSize, usesAutoLayout, withPageLayoutSettings } from "../lib/layout/responsive-layout";
+import { canInsertInto, insertIntoContainer, isDescendant, siblingAfterPoint } from "../lib/layout/container-tree";
 import { PageLayoutSettingsSchema, PageSchema, ResponsiveLayoutSchema, newDefinition } from "../lib/model";
+import { createPaletteComponent, paletteGroups } from "../lib/palette";
 
 const base = { key: "a", type: "container", parent: null };
 
@@ -54,5 +55,50 @@ describe("responsive layout primitives", () => {
     expect(canInsertInto(tree, tree[0], "b")).toBe(false);
     expect(insertIntoContainer(tree, tree[2], "a").find((item) => item.key === "c")?.parent).toBe("a");
     expect(insertIntoContainer(tree, tree[2], "c")).toBe(tree);
+  });
+
+  it("lets every container in the palette hold elements and other containers", () => {
+    const ids = paletteGroups.flatMap((group) => group.items).filter((item) => item.type === "container").map((item) => item.id);
+    expect(ids).toEqual(expect.arrayContaining(["container", "section", "header", "footer", "main", "article", "aside", "navigation", "grid"]));
+
+    for (const id of ids) {
+      const parent = createPaletteComponent(id, [], null)!;
+      const button = createPaletteComponent("button", [parent], null)!;
+      const section = createPaletteComponent("section", [parent, button], null)!;
+      const page = [parent, button, section];
+      const nested = insertIntoContainer(insertIntoContainer(page, button, parent.key), section, parent.key);
+      expect(nested.filter((item) => item.parent === parent.key).map((item) => item.id)).toEqual([button.id, section.id]);
+      // The parent can never end up inside its own child.
+      expect(insertIntoContainer(nested, nested.find((item) => item.key === parent.key)!, section.key)).toBe(nested);
+    }
+  });
+
+  it("inserts a child before a given sibling", () => {
+    const tree = [base, { key: "b", type: "text", parent: "a" }, { key: "c", type: "text", parent: "a" }, { key: "d", type: "text", parent: null }];
+    const order = (before: string | null) => insertIntoContainer(tree, tree[3], "a", before).filter((item) => item.parent === "a").map((item) => item.key);
+    expect(order("b")).toEqual(["d", "b", "c"]);
+    expect(order("c")).toEqual(["b", "d", "c"]);
+    expect(order(null)).toEqual(["b", "c", "d"]);
+  });
+
+  it("finds the drop position from the pointer", () => {
+    const stacked = [{ key: "a", box: { x: 0, y: 0, width: 200, height: 40 } }, { key: "b", box: { x: 0, y: 50, width: 200, height: 40 } }];
+    expect(siblingAfterPoint(stacked, { x: 190, y: 5 }, false)).toBe("a");
+    expect(siblingAfterPoint(stacked, { x: 10, y: 35 }, false)).toBe("b");
+    expect(siblingAfterPoint(stacked, { x: 10, y: 300 }, false)).toBeNull();
+    const row = [{ key: "a", box: { x: 0, y: 20, width: 50, height: 40 } }, { key: "b", box: { x: 60, y: 20, width: 50, height: 40 } }];
+    expect(siblingAfterPoint(row, { x: 65, y: 0 }, true)).toBe("b");
+    expect(siblingAfterPoint(row, { x: 105, y: 0 }, true)).toBeNull();
+    expect(siblingAfterPoint([], { x: 0, y: 0 }, true)).toBeNull();
+  });
+
+  it("grows containers that arrange their children, but not free ones", () => {
+    const column = createPaletteComponent("container", [], null)!;
+    const free = { ...column, layoutMode: "free" } as typeof column;
+    expect(usesAutoLayout(column)).toBe(true);
+    expect(usesAutoLayout(free)).toBe(false);
+    expect(usesAutoLayout(undefined)).toBe(false);
+    expect(growWithChildren(column, { height: 220 })).toMatchObject({ height: "auto", minHeight: 220 });
+    expect(growWithChildren(free, { height: 220 })).toEqual({ height: 220 });
   });
 });

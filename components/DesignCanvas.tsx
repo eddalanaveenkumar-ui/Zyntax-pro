@@ -18,6 +18,13 @@ import { useDroppable } from "@dnd-kit/core";
 import PositionableContent from "./PositionableContent";
 import StyledContent from "./StyledContent";
 import ContainerDropZone from "./layout/ContainerDropZone";
+import { containerKeyAtPoint } from "@/lib/layout/container-collision";
+import {
+  canInsertInto,
+  insertIntoContainer,
+  siblingAfterPoint
+} from "@/lib/layout/container-tree";
+import { growWithChildren, usesAutoLayout } from "@/lib/layout/responsive-layout";
 
 import {
   componentLayoutStyle,
@@ -93,18 +100,24 @@ const quickFieldItems = paletteGroups.flatMap((group) =>
   )
 );
 
-function formAutoLayout(
-  component: ComponentDefinition | undefined
+function laysOutSideBySide(
+  parent: ComponentDefinition | undefined
 ): boolean {
-  if (!component) return false;
-  if (component.type === "form") {
-    return component.formLayout === "vertical" || component.formLayout === "horizontal" || component.formLayout === "grid";
+  if (parent?.type === "form") {
+    return (
+      parent.formLayout === "horizontal" ||
+      parent.formLayout === "grid"
+    );
   }
-  if (component.type === "container") {
-    const mode = component.responsiveLayout?.mode ?? component.layoutMode ?? component.direction;
-    return mode === "row" || mode === "column" || mode === "grid";
-  }
-  return false;
+
+  if (parent?.type !== "container") return false;
+
+  const mode =
+    parent.responsiveLayout?.mode ??
+    parent.layoutMode ??
+    parent.direction;
+
+  return mode === "row" || mode === "grid" || mode === "inline";
 }
 
 function componentDepth(components: ComponentDefinition[], component: ComponentDefinition): number {
@@ -117,28 +130,6 @@ function componentDepth(components: ComponentDefinition[], component: ComponentD
     parentKey = components.find((item) => item.key === parentKey)?.parent ?? null;
   }
   return depth;
-}
-
-function formKeyAtPoint(
-  clientX: number,
-  clientY: number
-): string | null {
-  if (typeof document === "undefined") return null;
-
-  for (const element of document.elementsFromPoint(
-    clientX,
-    clientY
-  )) {
-    const formNode = (element as HTMLElement).closest?.(
-      "[data-form-node]"
-    );
-
-    if (formNode) {
-      return formNode.getAttribute("data-form-node");
-    }
-  }
-
-  return null;
 }
 
 type ResizeDirection =
@@ -378,9 +369,11 @@ export default function DesignCanvas({
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [textDraft, setTextDraft] = useState("");
-  const [dragFormTarget, setDragFormTarget] = useState<
+  const [dropTargetKey, setDropTargetKey] = useState<
     string | null
   >(null);
+  // Items lifted out of an auto layout so they can follow the pointer.
+  const [liftedKeys, setLiftedKeys] = useState<string[]>([]);
   const [fieldMenuOpen, setFieldMenuOpen] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
 
@@ -408,6 +401,9 @@ export default function DesignCanvas({
   selectedKeysRef.current = selectedKeys;
   toolRef.current = tool;
   editingTextRef.current = editingTextKey;
+
+  const pageFlows =
+    page.layoutSettings?.waterFlow ?? page.waterFlow ?? false;
 
   const context: RenderContext = {
     editing: true,
@@ -442,6 +438,17 @@ export default function DesignCanvas({
     };
   }
 
+  // True when a parent (or the page) arranges its children itself.
+  function flowsChildren(parentKey: string | null) {
+    return parentKey === null
+      ? pageFlows
+      : usesAutoLayout(
+          componentsRef.current.find(
+            (component) => component.key === parentKey
+          )
+        );
+  }
+
   function parentOriginInFrame(parentKey: string | null) {
     if (!parentKey) return { x: 0, y: 0 };
 
@@ -454,6 +461,22 @@ export default function DesignCanvas({
     if (!parent || !element) return { x: 0, y: 0 };
 
     const frame = frameOrigin();
+
+    // Children are positioned from inside the container's own border.
+    const content =
+      parent.type === "container"
+        ? element.querySelector("[data-layout-mode]")
+        : null;
+
+    if (content) {
+      const box = content.getBoundingClientRect();
+
+      return {
+        x: (box.left - frame.left) / scale + content.clientLeft,
+        y: (box.top - frame.top) / scale + content.clientTop
+      };
+    }
+
     const rect = element.getBoundingClientRect();
 
     return {
@@ -469,10 +492,12 @@ export default function DesignCanvas({
   /*
    * Measure a node in page frame coordinates. Layout nodes use
    * their wrapper box; flow nodes use the tight pixel box of
-   * the rendered control (not the full-width row).
+   * the rendered control (not the full-width row), unless the
+   * whole wrapper is asked for.
    */
   function measureBox(
-    component: ComponentDefinition
+    component: ComponentDefinition,
+    wrapper = false
   ): Rect | null {
     const element = nodeElements.current.get(
       component.key
@@ -482,7 +507,7 @@ export default function DesignCanvas({
 
     let target: Element = element;
 
-    if (!component.layout) {
+    if (!component.layout && !wrapper) {
       const visual = element.querySelector(
         "[data-visual-root]"
       );
@@ -502,6 +527,41 @@ export default function DesignCanvas({
       y: (rect.top - frame.top) / scale,
       width: rect.width / scale,
       height: rect.height / scale
+    };
+  }
+
+  /*
+   * The box a flow item needs to look the same once it is free:
+   * the control itself, not the full-width row it sits in.
+   */
+  function measureFlowItem(
+    component: ComponentDefinition
+  ): Rect | null {
+    const wrapper = measureBox(component, true);
+    const control = nodeElements.current
+      .get(component.key)
+      ?.querySelector(".zyntax-styled > *");
+
+    if (
+      !wrapper ||
+      !control ||
+      component.layout ||
+      registry[component.type].acceptsChildren
+    ) {
+      return wrapper;
+    }
+
+    const frame = frameOrigin();
+    const rect = control.getBoundingClientRect();
+    const { padding } = component;
+
+    if (rect.width === 0 || rect.height === 0) return wrapper;
+
+    return {
+      x: (rect.left - frame.left) / scale - padding,
+      y: (rect.top - frame.top) / scale - padding,
+      width: rect.width / scale + padding * 2,
+      height: rect.height / scale + padding * 2
     };
   }
 
@@ -882,8 +942,9 @@ export default function DesignCanvas({
     const origin = parentOriginInFrame(
       component.parent
     );
+    const flows = flowsChildren(component.parent);
 
-    if (component.layout) {
+    if (component.layout && !flows) {
       return {
         key: component.key,
         layout: { ...component.layout },
@@ -894,13 +955,16 @@ export default function DesignCanvas({
       };
     }
 
-    const box = measureBox(component);
+    const box = flows
+      ? measureFlowItem(component)
+      : measureBox(component);
 
     if (!box) return null;
 
     return {
       key: component.key,
       layout: {
+        ...component.layout,
         x: box.x - origin.x,
         y: box.y - origin.y,
         width: box.width,
@@ -952,6 +1016,7 @@ export default function DesignCanvas({
     );
 
     const targets: Rect[] = [];
+    const flows = flowsChildren(component.parent);
 
     for (const other of componentsRef.current) {
       if (
@@ -962,7 +1027,7 @@ export default function DesignCanvas({
         continue;
       }
 
-      if (other.layout) {
+      if (other.layout && !flows) {
         targets.push({
           x: other.layout.x,
           y: other.layout.y,
@@ -986,6 +1051,43 @@ export default function DesignCanvas({
     return targets;
   }
 
+  /*
+   * The sibling a dropped item goes in front of, or null to go
+   * last, inside a parent that arranges its own children.
+   */
+  function dropPosition(
+    parentKey: string | null,
+    event: PointerEvent,
+    dragged: Set<string>
+  ): string | null {
+    const parent = componentsRef.current.find(
+      (component) => component.key === parentKey
+    );
+    const frame = frameOrigin();
+
+    const siblings = componentsRef.current.flatMap((component) => {
+      if (
+        component.parent !== parentKey ||
+        dragged.has(component.key)
+      ) {
+        return [];
+      }
+
+      const box = measureBox(component, true);
+
+      return box ? [{ key: component.key, box }] : [];
+    });
+
+    return siblingAfterPoint(
+      siblings,
+      {
+        x: (event.clientX - frame.left) / scale,
+        y: (event.clientY - frame.top) / scale
+      },
+      laysOutSideBySide(parent)
+    );
+  }
+
   function beginDrag(
     event: ReactPointerEvent<HTMLDivElement>,
     keys: string[],
@@ -993,8 +1095,11 @@ export default function DesignCanvas({
   ) {
     const startX = event.clientX;
     const startY = event.clientY;
+    const startFrame = frameOrigin();
 
-    let current = componentsRef.current;
+    const beforeDrag = componentsRef.current;
+
+    let current = beforeDrag;
     let dragKeys = topLevelKeys(current, keys);
     let items: StartItem[] = [];
 
@@ -1068,15 +1173,53 @@ export default function DesignCanvas({
       }
     }
 
+    const sourceByKey = new Map(
+      current.map((component) => [component.key, component])
+    );
+
+    /*
+     * A container that arranges its children ignores their x/y,
+     * so those children move to the page while they are dragged.
+     */
+    const lifted = new Set(
+      items
+        .filter((item) =>
+          flowsChildren(sourceByKey.get(item.key)?.parent ?? null)
+        )
+        .map((item) => item.key)
+    );
+
+    items = items.map((item) =>
+      lifted.has(item.key)
+        ? {
+            ...item,
+            layout: {
+              ...item.layout,
+              ...roundRect({
+                ...item.layout,
+                x: item.frameX,
+                y: item.frameY
+              })
+            },
+            originX: 0,
+            originY: 0
+          }
+        : item
+    );
+
     const primary =
       items.find((item) => item.key === primaryKey) ??
       items[0];
 
-    const primaryComponent = current.find(
-      (component) => component.key === primary.key
-    );
+    const primarySource = sourceByKey.get(primary.key);
 
-    if (!primaryComponent) return;
+    if (!primarySource) return;
+
+    const primaryComponent: ComponentDefinition = lifted.has(
+      primary.key
+    )
+      ? { ...primarySource, parent: null }
+      : primarySource;
 
     const dragKeySet = new Set(items.map((item) => item.key));
     const itemByKey = new Map(
@@ -1099,57 +1242,46 @@ export default function DesignCanvas({
 
     let moved = false;
 
-    function validTarget(
-      target: string | null
+    // The parent for a drop here: a container, null for the
+    // page, or undefined when the drop is not allowed.
+    function parentAt(
+      event: PointerEvent
     ): string | null | undefined {
-      const primaryParent = primaryComponent!.parent;
+      const target = containerKeyAtPoint(
+        event.clientX,
+        event.clientY,
+        (element) =>
+          items.some((item) =>
+            nodeElements.current.get(item.key)?.contains(element)
+          )
+      );
 
-      if (target === primaryParent) return target;
+      const components = componentsRef.current;
 
-      if (target !== null) {
-        if (primaryComponent!.type === "form") {
-          return undefined;
-        }
-
-        let cursor: string | null = target;
-
-        while (cursor !== null) {
-          if (dragKeySet.has(cursor)) return undefined;
-
-          cursor =
-            componentsRef.current.find(
-              (item) => item.key === cursor
-            )?.parent ?? null;
-        }
-
-        const targetComponent = componentsRef.current.find(
-          (item) => item.key === target
+      return items.every((item) => {
+        const component = components.find(
+          (candidate) => candidate.key === item.key
         );
 
-        if (
-          !targetComponent ||
-          targetComponent.type !== "form"
-        ) {
-          return undefined;
-        }
-
-        return target;
-      }
-
-      if (primaryParent !== null) {
-        const parentComponent = componentsRef.current.find(
-          (item) => item.key === primaryParent
+        return (
+          component !== undefined &&
+          canInsertInto(components, component, target)
         );
-
-        if (parentComponent?.type === "form") return null;
-      }
-
-      return undefined;
+      })
+        ? target
+        : undefined;
     }
 
     function handleMove(moveEvent: PointerEvent) {
-      const rawDx = (moveEvent.clientX - startX) / scale;
-      const rawDy = (moveEvent.clientY - startY) / scale;
+      // Measured against the canvas, which can shift mid-drag
+      // when it scrolls or a notice above it closes.
+      const frame = frameOrigin();
+      const rawDx =
+        (moveEvent.clientX - startX - frame.left + startFrame.left) /
+        scale;
+      const rawDy =
+        (moveEvent.clientY - startY - frame.top + startFrame.top) /
+        scale;
 
       if (!moved) {
         if (
@@ -1160,6 +1292,7 @@ export default function DesignCanvas({
         }
 
         moved = true;
+        setLiftedKeys([...lifted]);
       }
 
       const desired = {
@@ -1182,12 +1315,16 @@ export default function DesignCanvas({
 
       const base = componentsRef.current;
 
-      const next = base.map((component) => {
+      let next = base.map((component) => {
         const item = itemByKey.get(component.key);
 
         if (!item) return component;
 
-        return withLayout(component, {
+        const source = lifted.has(component.key)
+          ? { ...component, parent: null }
+          : component;
+
+        return withLayout(source, {
           ...item.layout,
           x: Math.round(
             item.layout.x + rawDx + offsetX
@@ -1197,6 +1334,14 @@ export default function DesignCanvas({
           )
         });
       });
+
+      // Keep lifted items above everything else on the page.
+      if (lifted.size > 0) {
+        next = [
+          ...next.filter((component) => !lifted.has(component.key)),
+          ...next.filter((component) => lifted.has(component.key))
+        ];
+      }
 
       setGuides({
         vertical: snapped.vertical.map(
@@ -1210,15 +1355,7 @@ export default function DesignCanvas({
       commit(next, !moved || !dragStateRef.current?.moved);
       dragStateRef.current = { moved: true };
 
-      const hit = formKeyAtPoint(
-        moveEvent.clientX,
-        moveEvent.clientY
-      );
-      const nextTarget = validTarget(hit);
-
-      setDragFormTarget(
-        nextTarget !== undefined ? nextTarget : null
-      );
+      setDropTargetKey(parentAt(moveEvent) ?? null);
     }
 
     function handleUp(upEvent: PointerEvent) {
@@ -1234,59 +1371,78 @@ export default function DesignCanvas({
 
       dragStateRef.current = null;
       setGuides({ vertical: [], horizontal: [] });
-      setDragFormTarget(null);
+      setDropTargetKey(null);
+      setLiftedKeys([]);
 
-      if (
-        !upEvent ||
-        typeof upEvent.clientX !== "number" ||
-        upEvent.type === "pointercancel"
-      ) {
+      // A plain click must never change the parent.
+      if (!moved) return;
+
+      if (upEvent.type === "pointercancel") {
+        commit(beforeDrag, false);
         return;
       }
 
-      const hit = formKeyAtPoint(
-        upEvent.clientX,
-        upEvent.clientY
+      const target = parentAt(upEvent);
+
+      if (target === undefined) {
+        // Lifted items have no free position to stay at.
+        if (lifted.size > 0) commit(beforeDrag, false);
+        return;
+      }
+
+      const arriving = items.filter(
+        (item) =>
+          lifted.has(item.key) ||
+          sourceByKey.get(item.key)?.parent !== target
       );
-      const target = validTarget(hit);
 
-      if (
-        target === undefined ||
-        target === primaryComponent!.parent
-      ) {
-        return;
+      if (arriving.length === 0) return;
+
+      const flows = flowsChildren(target);
+      const newOrigin = parentOriginInFrame(target);
+
+      const before = flows
+        ? dropPosition(target, upEvent, dragKeySet)
+        : null;
+
+      let next = componentsRef.current;
+
+      for (const item of arriving) {
+        const component = next.find(
+          (candidate) => candidate.key === item.key
+        );
+
+        if (!component) continue;
+
+        const source = sourceByKey.get(item.key);
+        const live = component.layout ?? item.layout;
+
+        let layout: ComponentLayout | undefined = {
+          ...live,
+          x: Math.round(item.originX + live.x - newOrigin.x),
+          y: Math.round(item.originY + live.y - newOrigin.y)
+        };
+
+        if (flows) {
+          if (target !== null) {
+            layout = undefined;
+          } else if (source?.parent === null) {
+            // Reordered on a flowing page: keep the free position
+            // it returns to when Water Flow is turned off.
+            layout = source.layout;
+          }
+        }
+
+        const placed = withLayout(component, live);
+
+        if (layout) placed.layout = layout;
+        else delete placed.layout;
+
+        next = insertIntoContainer(next, placed, target, before);
       }
 
-      const newOrigin = target
-        ? parentOriginInFrame(target)
-        : { x: 0, y: 0 };
-
-      const base = componentsRef.current;
-
-      const next = base.map((component) => {
-        const item = itemByKey.get(component.key);
-
-        if (!item) return component;
-
-        const live = (component.layout ??
-          item.layout) as ComponentLayout;
-
-        const frameX = item.originX + live.x;
-        const frameY = item.originY + live.y;
-
-        const movedComponent = withLayout(component, {
-          ...live,
-          x: Math.round(frameX - newOrigin.x),
-          y: Math.round(frameY - newOrigin.y)
-        });
-
-        return {
-          ...movedComponent,
-          parent: target
-        } as ComponentDefinition;
-      });
-
-      commit(next, true);
+      // The drag already recorded one undo step.
+      commit(next, false);
     }
 
     window.addEventListener("pointermove", handleMove);
@@ -1508,14 +1664,6 @@ export default function DesignCanvas({
       return;
     }
 
-    const parentComponent = componentsRef.current.find(
-      (item) => item.key === component.parent
-    );
-
-    if (formAutoLayout(parentComponent)) {
-      return;
-    }
-
     beginDrag(event, nextSelection, component.key);
   }
 
@@ -1716,7 +1864,7 @@ export default function DesignCanvas({
 
     if (!created) return;
 
-    const auto = formAutoLayout(form);
+    const auto = usesAutoLayout(form);
     let placed = created;
 
     if (!auto) {
@@ -1798,14 +1946,13 @@ export default function DesignCanvas({
       : undefined;
 
     const parentAuto = component.parent
-      ? formAutoLayout(parentComponent)
-      : (page.layoutSettings?.waterFlow ?? page.waterFlow ?? false);
+      ? usesAutoLayout(parentComponent)
+      : pageFlows && !liftedKeys.includes(component.key);
 
     const isFormNode = component.type === "form";
-    const formHighlight =
-      isFormNode &&
-      (dropFormKey === component.key ||
-        dragFormTarget === component.key);
+    const dropHighlight =
+      dropTargetKey === component.key ||
+      (isFormNode && dropFormKey === component.key);
 
     const layout = parentAuto ? undefined : component.layout;
     const isEditingText =
@@ -1814,7 +1961,10 @@ export default function DesignCanvas({
 
     const style: CSSProperties = layout
       ? {
-          ...componentLayoutStyle(layout),
+          ...growWithChildren(
+            component,
+            componentLayoutStyle(layout) ?? {}
+          ),
           padding: component.padding,
           margin: 0,
           visibility: component.visible
@@ -1854,7 +2004,7 @@ export default function DesignCanvas({
         className={[
           "zyntax-canvas-node",
           layout ? "zyntax-canvas-layout" : "",
-          formHighlight ? "zyntax-form-drop-active" : ""
+          dropHighlight ? "zyntax-form-drop-active" : ""
         ]
           .filter(Boolean)
           .join(" ")}
@@ -1897,10 +2047,9 @@ export default function DesignCanvas({
       >
         <div
           data-visual-root
+          // Same rule as the Renderer, so the canvas matches Preview.
           className={
-            layout || parentAuto
-              ? "zyntax-node-fill"
-              : undefined
+            component.layout ? "zyntax-node-fill" : undefined
           }
           style={{ position: "relative" }}
         >
@@ -1916,7 +2065,7 @@ export default function DesignCanvas({
             </ContainerDropZone>
           ) : content}
 
-          {formHighlight && (
+          {isFormNode && dropHighlight && (
             <div className="zyntax-form-indicator">
               Drop an input here
             </div>
@@ -2142,7 +2291,7 @@ export default function DesignCanvas({
 
                 {single &&
                   !locked &&
-                  !formAutoLayout(
+                  !usesAutoLayout(
                     components.find(
                       (item) =>
                         item.key ===
