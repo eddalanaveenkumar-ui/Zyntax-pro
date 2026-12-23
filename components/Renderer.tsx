@@ -25,7 +25,7 @@ import {
   renderRegistered,
   type RenderContext
 } from "@/lib/registry";
-import { getDefaultLayout, getElementStyle, growWithChildren, usesAutoLayout, type LayoutMode } from "@/lib/layout/responsive-layout";
+import { childLayoutMode, fillsOwnHeight, getFlowChildStyle, growWithChildren, usesAutoLayout } from "@/lib/layout/responsive-layout";
 
 import {
   buildResolveContext,
@@ -43,9 +43,11 @@ interface RendererProps {
 
 function ClickableNode({
   component,
+  fill,
   children
 }: {
   component: ComponentDefinition;
+  fill: boolean;
   children: ReactNode;
 }) {
   const runtime = useRuntime();
@@ -62,6 +64,7 @@ function ClickableNode({
 
   return (
     <div
+      className={fill ? "zyntax-node-fill" : undefined}
       style={{ cursor: "pointer" }}
       onClick={(event) => {
         event.stopPropagation();
@@ -283,7 +286,8 @@ export default function Renderer({
 }: RendererProps) {
   function renderContent(
     component: ComponentDefinition,
-    children: ReactNode
+    children: ReactNode,
+    fill: boolean
   ): ReactNode {
     const registered = (
       <BoundContent
@@ -320,21 +324,17 @@ export default function Renderer({
       styled
     );
 
-    const layoutStyle = component.layout
-      ? componentLayoutStyle(component.layout)
-      : undefined;
-
     return (
       <div
         data-visual-root
         className={
-          layoutStyle || component.repeat?.enabled
+          fill || component.repeat?.enabled
             ? "zyntax-node-fill"
             : undefined
         }
         style={{ position: "relative" }}
       >
-        <ClickableNode component={component}>
+        <ClickableNode component={component} fill={fill}>
           {component.repeat?.enabled ? (
             <RepeatBlock
               repeat={component.repeat}
@@ -350,13 +350,7 @@ export default function Renderer({
 
   function renderLevel(parent: string | null): ReactNode {
     const parentComponent = parent ? components.find((item) => item.key === parent) : undefined;
-    const parentMode: LayoutMode = parent === null
-      ? (waterFlow ? "column" : "free")
-      : parentComponent?.type === "form"
-        ? (parentComponent.formLayout === "horizontal" ? "row" : parentComponent.formLayout === "grid" ? "grid" : parentComponent.formLayout === "free" ? "free" : "column")
-        : parentComponent?.type === "container"
-          ? (parentComponent.responsiveLayout?.mode ?? (parentComponent.layoutMode === "row" || parentComponent.layoutMode === "grid" || parentComponent.layoutMode === "free" || parentComponent.layoutMode === "block" ? parentComponent.layoutMode : parentComponent.direction))
-          : "free";
+    const parentMode = childLayoutMode(parentComponent, waterFlow);
     const parentAuto = parent === null ? waterFlow : usesAutoLayout(parentComponent);
 
     const items = components.filter(
@@ -373,10 +367,9 @@ export default function Renderer({
         ? renderLevel(component.key)
         : null;
 
-      const defaultChildLayout = { ...getDefaultLayout(component.type), widthMode: "fill" as const };
-      const layoutStyle = parentAuto
-        ? getElementStyle(component.responsiveLayout ?? defaultChildLayout, parentMode, waterFlow)
-        : componentLayoutStyle(component.layout);
+      const layoutStyle = componentLayoutStyle(
+        parentAuto ? undefined : component.layout
+      );
 
       return (
         <ConditionalNode
@@ -386,7 +379,7 @@ export default function Renderer({
           <div
             id={component.id}
             className={
-              layoutStyle
+              layoutStyle || parentAuto
                 ? "zyntax-canvas-node zyntax-canvas-layout"
                 : "min-w-0"
             }
@@ -395,14 +388,10 @@ export default function Renderer({
               padding: component.padding,
               minWidth: 0,
               ...(layoutStyle ? growWithChildren(component, layoutStyle) : {}),
-              ...(parentAuto
-                ? {
-                    width: "100%"
-                  }
-                : {})
+              ...(parentAuto ? getFlowChildStyle(component, parentMode, waterFlow) : {})
             }}
           >
-            {renderContent(component, children)}
+            {renderContent(component, children, fillsOwnHeight(component, parentAuto))}
           </div>
         </ConditionalNode>
       );
@@ -410,7 +399,7 @@ export default function Renderer({
   }
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative flow-root h-full w-full">
       {renderLevel(null)}
     </div>
   );

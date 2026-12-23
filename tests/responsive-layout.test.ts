@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_LAYOUT, getContainerStyle, getDefaultLayout, getElementStyle, growWithChildren, resolveSize, usesAutoLayout, withPageLayoutSettings } from "../lib/layout/responsive-layout";
+import { DEFAULT_PAGE_LAYOUT, childLayoutMode, fillsOwnHeight, getContainerStyle, getDefaultLayout, getElementStyle, getFlowChildStyle, getGridColumns, getInitialLayout, growWithChildren, resolveSize, usesAutoLayout, withPageLayoutSettings } from "../lib/layout/responsive-layout";
 import { canInsertInto, insertIntoContainer, isDescendant, siblingAfterPoint } from "../lib/layout/container-tree";
 import { PageLayoutSettingsSchema, PageSchema, ResponsiveLayoutSchema, newDefinition } from "../lib/model";
 import { createPaletteComponent, paletteGroups } from "../lib/palette";
@@ -14,10 +14,10 @@ describe("responsive layout primitives", () => {
     expect(resolveSize("fixed", 0)).toBe("1px");
   });
 
-  it("makes grid columns auto-fit for Water Flow", () => {
+  it("lets grid columns wrap for Water Flow", () => {
     const style = getContainerStyle(getDefaultLayout("grid"), true);
     expect(style.display).toBe("grid");
-    expect(style.gridTemplateColumns).toContain("auto-fit");
+    expect(style.gridTemplateColumns).toContain("auto-fill");
   });
 
   it("keeps free children positioned but flows row children", () => {
@@ -100,5 +100,44 @@ describe("responsive layout primitives", () => {
     expect(usesAutoLayout(undefined)).toBe(false);
     expect(growWithChildren(column, { height: 220 })).toMatchObject({ height: "auto", minHeight: 220 });
     expect(growWithChildren(free, { height: 220 })).toEqual({ height: 220 });
+  });
+});
+
+describe("sizes shared by the editor canvas and Preview", () => {
+  const make = (id: string, extra: object = {}) => ({ ...createPaletteComponent(id, [], null)!, ...extra });
+
+  it("reads how each parent arranges its children", () => {
+    expect(childLayoutMode(undefined, true)).toBe("column");
+    expect(childLayoutMode(undefined, false)).toBe("free");
+    expect(childLayoutMode(make("container", { layoutMode: "row" }), false)).toBe("row");
+    expect(childLayoutMode(make("container", { layoutMode: "inline" }), false)).toBe("column");
+    expect(childLayoutMode(make("container", { layoutMode: "row", responsiveLayout: { ...getDefaultLayout("div"), mode: "grid" } }), false)).toBe("grid");
+    expect(childLayoutMode(make("form", { formLayout: "horizontal" }), false)).toBe("row");
+  });
+
+  it("keeps an item at its natural size until a size is set", () => {
+    const style = getFlowChildStyle(make("container"), "row", true);
+    expect(style).not.toHaveProperty("width");
+    expect(style).not.toHaveProperty("flex");
+    expect(style).not.toHaveProperty("minHeight");
+  });
+
+  it("applies the size that was set", () => {
+    const sized = make("button", { responsiveLayout: { ...getDefaultLayout("button"), widthMode: "fixed", width: 220, heightMode: "fixed", height: 90 } });
+    expect(getFlowChildStyle(sized, "column", true)).toMatchObject({ width: "220px", height: 90 });
+    expect(fillsOwnHeight(sized, true)).toBe(true);
+    expect(fillsOwnHeight({ ...sized, layout: undefined } as typeof sized, false)).toBe(false);
+  });
+
+  it("uses the chosen column count until columns get too narrow", () => {
+    expect(getGridColumns(3, 240, 16, false)).toBe("repeat(3, minmax(0, 1fr))");
+    const flowing = getGridColumns(3, 240, 16, true);
+    expect(flowing).toContain("min(100%, 240px)");
+    expect(flowing).toContain("(100% - 32px) / 3");
+  });
+
+  it("shows the size an unsized item really has", () => {
+    expect(getInitialLayout(make("container"), make("container", { layoutMode: "row" })).widthMode).toBe("hug");
+    expect(getInitialLayout(make("container"), make("container", { layoutMode: "column" })).widthMode).toBe(getDefaultLayout("div").widthMode);
   });
 });

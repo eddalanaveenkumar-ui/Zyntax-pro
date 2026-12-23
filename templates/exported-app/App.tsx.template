@@ -395,7 +395,7 @@ function ApplicationRuntime({
       <div
         key={page.key}
         className={
-          background
+          background || (showsPage && pageUsesCanvas(page))
             ? "overflow-auto"
             : showsPage
               ? "overflow-auto p-6"

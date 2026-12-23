@@ -528,14 +528,19 @@ export const extraComponents: Pick<
       <div
         className={
           context.editing
-            ? "flex items-center justify-center rounded border border-dashed text-xs text-slate-400"
+            ? "zy-container-outline relative"
             : ""
         }
         style={{
           height: component.height
         }}
       >
-        {context.editing ? `${component.height}px` : null}
+        {/* Absolute, so the label adds no width that Preview lacks. */}
+        {context.editing && (
+          <span className="absolute inset-0 flex items-center justify-center whitespace-nowrap text-xs text-slate-400">
+            {component.height}px
+          </span>
+        )}
       </div>
     )
   },

@@ -13,7 +13,7 @@ import {
 import { registry } from "@/lib/registry";
 import { isFieldComponent } from "@/lib/forms";
 import { descendants } from "@/lib/tree";
-import { getDefaultLayout } from "@/lib/layout/responsive-layout";
+import { getInitialLayout } from "@/lib/layout/responsive-layout";
 import ResponsiveLayoutInspector from "./inspector/ResponsiveLayoutInspector";
 
 import AnimationInspector from "./AnimationInspector";
@@ -485,7 +485,7 @@ export default function Inspector({
       )}
 
       <ResponsiveLayoutInspector
-        value={c.responsiveLayout ?? getDefaultLayout(c.type === "container" ? c.tag ?? c.type : c.type)}
+        value={c.responsiveLayout ?? getInitialLayout(c, components.find((item) => item.key === c.parent))}
         isContainer={registry[c.type].acceptsChildren}
         onChange={(responsiveLayout) => onChange({ ...c, responsiveLayout } as ComponentDefinition)}
       />

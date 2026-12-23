@@ -865,6 +865,8 @@
 }
 .zy-runtime-content { position: relative; min-width: 0; box-sizing: border-box; }
 .zy-container-dropzone, .zy-responsive-container { position: relative; box-sizing: border-box; min-width: 0; max-width: 100%; }
+.zy-container-outline { outline: 1px dashed #cbd5e1; outline-offset: -1px; }
+.zy-form-outline { outline-color: #a5b4fc; }
 .zy-container-dropzone[data-drop-active="true"] { outline: 2px solid #6366f1; outline-offset: -2px; background: rgb(99 102 241 / 6%); }
 .zy-empty-container { position: absolute; inset: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; border: 1.5px dashed #b9c1d9; border-radius: 8px; color: #8491ac; font-size: 12px; pointer-events: none; }
 .zy-empty-plus { font-size: 25px; line-height: 1; color: #818cf8; }

@@ -80,6 +80,50 @@ export function growWithChildren(component: ComponentDefinition, style: CSSPrope
   return { ...style, height: "auto", minHeight: style.height, display: "grid", gridTemplateColumns: "minmax(0, 1fr)" };
 }
 
+/** How a parent arranges its children. No parent means the page itself. */
+export function childLayoutMode(parent: ComponentDefinition | undefined, waterFlow: boolean): LayoutMode {
+  if (!parent) return waterFlow ? "column" : "free";
+  if (parent.type === "form") {
+    if (parent.formLayout === "horizontal") return "row";
+    return parent.formLayout === "grid" || parent.formLayout === "free" ? parent.formLayout : "column";
+  }
+  if (parent.type !== "container") return "free";
+  const mode = parent.responsiveLayout?.mode ?? parent.layoutMode ?? parent.direction;
+  return mode === "inline" ? "column" : mode;
+}
+
+/**
+ * Sizing for a component that its parent arranges. The editor canvas, Preview
+ * and exported apps must all use this, or designs shift between them.
+ *
+ * Without layout settings a component keeps its natural size, so the parent's
+ * alignment decides where it goes.
+ */
+export function getFlowChildStyle(component: ComponentDefinition, parentMode: LayoutMode, waterFlow: boolean): CSSProperties {
+  const base: CSSProperties = { position: "relative", boxSizing: "border-box", minWidth: 0, maxWidth: "100%", margin: component.margin, padding: component.padding };
+  const sizing = component.responsiveLayout;
+  if (!sizing) return base;
+
+  const style = { ...base, ...getElementStyle(sizing, parentMode, waterFlow) };
+  // Containers apply their minimum height to their own box.
+  if (component.type === "container") delete style.minHeight;
+  if (sizing.heightMode === "fixed") style.height = Math.max(1, sizing.height);
+  return growWithChildren(component, style);
+}
+
+/** True when a component's content should stretch to the height it was given. */
+export function fillsOwnHeight(component: ComponentDefinition, parentArranges: boolean): boolean {
+  return Boolean(component.layout) || (parentArranges && component.responsiveLayout?.heightMode === "fixed");
+}
+
+/** The layout settings to show for a component that has none saved yet. */
+export function getInitialLayout(component: ComponentDefinition, parent: ComponentDefinition | undefined): ResponsiveLayout {
+  const layout = getDefaultLayout(component.type === "container" ? component.tag ?? component.type : component.type);
+  const mode = parent ? childLayoutMode(parent, false) : undefined;
+  const stretched = (parent?.responsiveLayout?.alignItems ?? "stretch") === "stretch";
+  return mode === "row" || (mode === "column" && !stretched) ? { ...layout, widthMode: "hug" } : layout;
+}
+
 export function getDefaultLayout(type: string): ResponsiveLayout {
   const base = { ...DEFAULT_RESPONSIVE_LAYOUT };
   switch (type) {
@@ -107,6 +151,17 @@ export function resolveSize(mode: SizeMode, value: number): string {
   }
 }
 
+/**
+ * Grid columns: as many as were chosen, and fewer once they would become
+ * narrower than minColumnWidth. The 0.1px absorbs rounding.
+ */
+export function getGridColumns(columns: number, minColumnWidth: number, gap: number, waterFlow: boolean): string {
+  const count = Math.max(1, columns);
+  if (!waterFlow) return `repeat(${count}, minmax(0, 1fr))`;
+  const share = `(100% - ${gap * (count - 1)}px) / ${count} - 0.1px`;
+  return `repeat(auto-fill, minmax(max(min(100%, ${Math.max(40, minColumnWidth)}px), ${share}), 1fr))`;
+}
+
 export function getContainerStyle(layout: ResponsiveLayout, waterFlow: boolean): CSSProperties {
   const base: CSSProperties = {
     position: "relative", boxSizing: "border-box", minWidth: 0, maxWidth: "100%",
@@ -119,9 +174,7 @@ export function getContainerStyle(layout: ResponsiveLayout, waterFlow: boolean):
     case "column": return { ...base, display: "flex", flexDirection: "column", flexWrap: "nowrap" };
     case "grid": return {
       ...base, display: "grid",
-      gridTemplateColumns: waterFlow
-        ? `repeat(auto-fit, minmax(min(100%, ${Math.max(40, layout.minColumnWidth)}px), 1fr))`
-        : `repeat(${Math.max(1, layout.columns)}, minmax(0, 1fr))`,
+      gridTemplateColumns: getGridColumns(layout.columns, layout.minColumnWidth, layout.columnGap ?? layout.gap, waterFlow),
       gridAutoRows: "auto", rowGap: layout.rowGap ?? layout.gap, columnGap: layout.columnGap ?? layout.gap
     };
     default: return { ...base, display: "block" };

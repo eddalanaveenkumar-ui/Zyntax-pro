@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import Renderer from "@/components/Renderer";
 import ResponsivePage from "@/components/runtime/ResponsivePage";
@@ -48,6 +48,16 @@ function PreviewApp({
   );
   const page = match?.page;
   const background = pageBackgroundStyle(page?.background);
+  const showsCanvas = Boolean(
+    page &&
+      pageUsesCanvas(page) &&
+      (page.components.length > 0 || background)
+  );
+  // A scrolling page fills the window below the Preview bar, so the bar does
+  // not add a second scrollbar.
+  const fitsWindow =
+    showsCanvas &&
+    (page?.layoutSettings?.scrolling ?? page?.scrolling ?? false);
   const routeParams = match?.params ?? {};
 
   useEffect(() => {
@@ -144,7 +154,7 @@ function PreviewApp({
   ]);
 
   return (
-    <main className="min-h-screen bg-white">
+    <main className={fitsWindow ? "flex h-dvh flex-col bg-white" : "min-h-screen bg-white"}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-6 py-3 text-sm">
         <div className="flex items-center gap-3">
           <span className="font-semibold text-indigo-600">
@@ -227,9 +237,14 @@ function PreviewApp({
           data-testid="preview-content"
           className={[
             page.scrolling === false ? "overflow-hidden" : "overflow-auto",
-            background ? "" : "p-6"
+            fitsWindow ? "min-h-0 flex-1" : "",
+            // Canvas pages have the same edges as the sheet in the editor.
+            background || showsCanvas ? "" : "p-6"
           ].join(" ")}
           style={{
+            ...(fitsWindow
+              ? ({ "--zy-viewport-height": "100%" } as CSSProperties)
+              : {}),
             scrollBehavior: page.smoothScrolling ? "smooth" : "auto",
             ...(background && !pageUsesCanvas(page)
               ? { ...background, minHeight: "100dvh" }
