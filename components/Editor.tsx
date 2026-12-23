@@ -95,6 +95,7 @@ import DesignCanvas, {
 } from "./DesignCanvas";
 import Inspector from "./Inspector";
 import LayersPanel from "./LayersPanel";
+import PageBackgroundInspector from "./PageBackgroundInspector";
 import PageInspector from "./PageInspector";
 import ProjectActions from "./ProjectActions";
 import CanvasLayoutControls from "./canvas/CanvasLayoutControls";
@@ -475,7 +476,10 @@ export default function Editor({
     applyDefinition({ ...current, library });
   }
 
-  function updatePage(nextPage: PageDefinition) {
+  function updatePage(
+    nextPage: PageDefinition,
+    coalesceKey?: string
+  ) {
     const current = definitionRef.current;
     const target = currentPage();
 
@@ -542,7 +546,7 @@ export default function Editor({
       };
     });
 
-    applyDefinition({ ...current, pages });
+    applyDefinition({ ...current, pages }, true, coalesceKey);
   }
 
   function changeComponents(
@@ -2426,7 +2430,7 @@ export default function Editor({
                 key={page.key}
                 page={page}
                 pages={definition.pages}
-                onChange={updatePage}
+                onChange={(next) => updatePage(next)}
               />
 
               <hr className="my-4" />
@@ -2737,9 +2741,20 @@ export default function Editor({
                     </button>
                   </div>
                 </div>
+              ) : !selectedComponent ? (
+                <PageBackgroundInspector
+                  key={page.key}
+                  page={page}
+                  onChange={(background, field) =>
+                    updatePage(
+                      { ...currentPage(), background },
+                      `background:${page.key}:${field}`
+                    )
+                  }
+                />
               ) : (
                 <Inspector
-                  key={selectedComponent?.key ?? "empty"}
+                  key={selectedComponent.key}
                   component={selectedComponent}
                   components={page.components}
                   pages={definition.pages}

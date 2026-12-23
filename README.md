@@ -299,6 +299,15 @@ rejected.
 All design, animation and media fields are optional, so existing
 saved projects remain valid. No database migration is needed.
 
+### Page background
+
+Click an empty part of the sheet (or press Esc) to select the page.
+The right panel then sets its background color and background image.
+The image is a link that starts with `https://`; it is not uploaded
+or copied into exported apps, so the original must stay online. The
+background fills the whole browser window in Preview and in
+exported apps.
+
 ## Workflows
 
 Supported events:

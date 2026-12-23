@@ -14,6 +14,7 @@ import {
 import {
   RouteSchema,
   matchPage,
+  pageBackgroundStyle,
   pageCanvas,
   pageUsesCanvas,
   type StoredProject
@@ -46,6 +47,7 @@ function PreviewApp({
     route
   );
   const page = match?.page;
+  const background = pageBackgroundStyle(page?.background);
   const routeParams = match?.params ?? {};
 
   useEffect(() => {
@@ -223,11 +225,19 @@ function PreviewApp({
         <div
           key={page.key}
           data-testid="preview-content"
-          className={page.scrolling === false ? "overflow-hidden p-6" : "overflow-auto p-6"}
-          style={{ scrollBehavior: page.smoothScrolling ? "smooth" : "auto" }}
+          className={[
+            page.scrolling === false ? "overflow-hidden" : "overflow-auto",
+            background ? "" : "p-6"
+          ].join(" ")}
+          style={{
+            scrollBehavior: page.smoothScrolling ? "smooth" : "auto",
+            ...(background && !pageUsesCanvas(page)
+              ? { ...background, minHeight: "100dvh" }
+              : {})
+          }}
         >
           <RuntimeContext.Provider value={runtimeValue}>
-            {page.components.length === 0 ? (
+            {page.components.length === 0 && !background ? (
               <div className="mx-auto max-w-5xl rounded-lg border border-dashed p-12 text-center text-slate-400">
                 {page.name} is empty.
               </div>
@@ -243,6 +253,7 @@ function PreviewApp({
                 deviceWidth={pageCanvas(page).width}
                 deviceHeight={pageCanvas(page).height}
                 autoGrow={page.autoGrow ?? true}
+                background={background}
               >
                 <Renderer
                   components={page.components}
@@ -250,7 +261,7 @@ function PreviewApp({
                 />
               </ResponsivePage>
             ) : (
-              <div className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm">
+              <div className={background ? "mx-auto max-w-5xl p-8" : "mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm"}>
                 <Renderer
                   components={page.components}
                   waterFlow={page.layoutSettings?.waterFlow ?? page.waterFlow ?? false}
